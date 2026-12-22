@@ -1,0 +1,6 @@
+{
+  "name": "Hazari Pro",
+  "description": "হাজারী (Hazari) ১০০০ প্রো - ক্লাসিক বাংলা ৪-প্লেয়ার ১০০০ পয়েন্ট কার্ড গেম। ফ্রি বট মোড, অনলাইন টেবিল, স্মার্ট কার্ড সর্টিং এবং লাইভ শোডাউন সহ (সম্পূর্ণ ভার্চুয়াল/ডেমো পয়েন্ট)।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

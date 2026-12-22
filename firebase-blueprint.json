@@ -1,0 +1,86 @@
+{
+  "entities": {
+    "ProRoom": {
+      "title": "ProRoom",
+      "description": "Real-time 4-player Online Pro Hazari matchmaking room and synchronized match state.",
+      "type": "object",
+      "properties": {
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the room creator."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "playing", "finished"],
+          "description": "Matchmaking room lifecycle state."
+        },
+        "playerUids": {
+          "type": "array",
+          "description": "Ordered list of 1 to 4 unique player Auth UIDs (index = seat index)."
+        },
+        "playerNames": {
+          "type": "object",
+          "description": "Map of player UID to short display name."
+        },
+        "playerInitials": {
+          "type": "object",
+          "description": "Map of player UID to avatar initial."
+        },
+        "roundNumber": {
+          "type": "integer",
+          "description": "Current Hazari round number (1 to 50)."
+        },
+        "dealtDeck": {
+          "type": "array",
+          "description": "Shuffled list of 52 card IDs (empty while waiting)."
+        },
+        "readyUids": {
+          "type": "array",
+          "description": "UIDs of players who have pressed READY in the current round."
+        },
+        "arrangedHands": {
+          "type": "object",
+          "description": "Map of player UID to their arranged 13 card IDs submitted on READY."
+        },
+        "scores": {
+          "type": "object",
+          "description": "Map of player UID to cumulative match score."
+        },
+        "championUid": {
+          "type": "string",
+          "description": "Optional UID of the player who reached 1000+ points."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "hostUid",
+        "status",
+        "playerUids",
+        "playerNames",
+        "playerInitials",
+        "roundNumber",
+        "dealtDeck",
+        "readyUids",
+        "arrangedHands",
+        "scores",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/pro_rooms/{roomId}": {
+      "schema": { "$ref": "ProRoom" },
+      "description": "Shared 4-player Online Pro matchmaking rooms and synchronized round state."
+    }
+  }
+}

@@ -1,0 +1,153 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default-deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== HELPERS ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidProRoom(data) {
+      return data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.status in ['waiting', 'playing', 'finished'] &&
+             data.playerUids is list && data.playerUids.size() >= 1 && data.playerUids.size() <= 4 &&
+             data.playerUids[0] is string &&
+             data.playerNames is map && data.playerNames.size() <= 4 &&
+             data.playerInitials is map && data.playerInitials.size() <= 4 &&
+             data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 50 &&
+             data.dealtDeck is list && (data.dealtDeck.size() == 0 || data.dealtDeck.size() == 52) &&
+             (data.dealtDeck.size() == 0 || data.dealtDeck[0] is string) &&
+             data.readyUids is list && data.readyUids.size() <= 4 &&
+             (data.readyUids.size() == 0 || data.readyUids[0] is string) &&
+             data.arrangedHands is map && data.arrangedHands.size() <= 4 &&
+             data.scores is map && data.scores.size() <= 4 &&
+             (!('championUid' in data) || data.championUid == null || (data.championUid is string && data.championUid.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isJoinWaitingAction() {
+      return existing().status == 'waiting' &&
+             existing().playerUids.size() < 4 &&
+             !(request.auth.uid in existing().playerUids) &&
+             request.auth.uid in incoming().playerUids &&
+             incoming().playerUids.hasAll(existing().playerUids) &&
+             incoming().playerUids.size() == existing().playerUids.size() + 1 &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'playerUids', 'playerNames', 'playerInitials', 'scores',
+               'status', 'dealtDeck', 'readyUids', 'arrangedHands', 'updatedAt'
+             ]) &&
+             (
+               (incoming().playerUids.size() < 4 && incoming().status == 'waiting' && incoming().dealtDeck.size() == 0) ||
+               (incoming().playerUids.size() == 4 && incoming().status == 'playing' && incoming().dealtDeck.size() == 52)
+             );
+    }
+
+    function isLeaveWaitingAction() {
+      return existing().status == 'waiting' &&
+             request.auth.uid in existing().playerUids &&
+             !(request.auth.uid in incoming().playerUids) &&
+             existing().playerUids.hasAll(incoming().playerUids) &&
+             incoming().playerUids.size() == existing().playerUids.size() - 1 &&
+             incoming().status == 'waiting' &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'playerUids', 'playerNames', 'playerInitials', 'scores', 'updatedAt'
+             ]);
+    }
+
+    function isSubmitReadyAction() {
+      return existing().status == 'playing' &&
+             request.auth.uid in existing().playerUids &&
+             request.auth.uid in incoming().readyUids &&
+             incoming().readyUids.hasAll(existing().readyUids) &&
+             incoming().arrangedHands.diff(existing().arrangedHands).affectedKeys().hasOnly([request.auth.uid]) &&
+             incoming().arrangedHands[request.auth.uid] is list &&
+             incoming().arrangedHands[request.auth.uid].size() == 13 &&
+             incoming().status == 'playing' &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'readyUids', 'arrangedHands', 'updatedAt'
+             ]);
+    }
+
+    function isHostAdvanceOrFinishAction() {
+      return existing().status == 'playing' &&
+             request.auth.uid == existing().hostUid &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'roundNumber', 'dealtDeck', 'readyUids', 'arrangedHands',
+               'scores', 'status', 'championUid', 'updatedAt'
+             ]);
+    }
+
+    // ==================== MATCHMAKING ROOMS ====================
+    match /pro_rooms/{roomId} {
+      // Allow reading waiting rooms for matchmaking OR rooms the user belongs to
+      allow get: if isSignedIn() && isValidId(roomId) &&
+                    (existing().status == 'waiting' || request.auth.uid in existing().playerUids);
+
+      // Query filter MUST include status == 'waiting' OR playerUids array-contains uid
+      allow list: if isSignedIn() &&
+                     (resource.data.status == 'waiting' || request.auth.uid in resource.data.playerUids);
+
+      // Create a fresh waiting room (must be the creator & sole initial player)
+      allow create: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       incoming().keys().hasAll([
+                         'hostUid', 'status', 'playerUids', 'playerNames', 'playerInitials',
+                         'roundNumber', 'dealtDeck', 'readyUids', 'arrangedHands', 'scores',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'hostUid', 'status', 'playerUids', 'playerNames', 'playerInitials',
+                         'roundNumber', 'dealtDeck', 'readyUids', 'arrangedHands', 'scores',
+                         'championUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().status == 'waiting' &&
+                       incoming().playerUids.size() == 1 &&
+                       incoming().playerUids[0] == request.auth.uid &&
+                       incoming().roundNumber == 1 &&
+                       incoming().dealtDeck.size() == 0 &&
+                       incoming().readyUids.size() == 0 &&
+                       isValidProRoom(incoming());
+
+      // Action-based updates (terminal state 'finished' is permanently locked)
+      allow update: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       isValidProRoom(incoming()) &&
+                       existing().status != 'finished' &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isJoinWaitingAction() ||
+                         isLeaveWaitingAction() ||
+                         isSubmitReadyAction() ||
+                         isHostAdvanceOrFinishAction()
+                       );
+
+      // Allow host (or sole remaining player) to delete a waiting room when cancelling search
+      allow delete: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       existing().status == 'waiting' &&
+                       (existing().hostUid == request.auth.uid || existing().playerUids.size() == 1) &&
+                       request.auth.uid in existing().playerUids;
+    }
+  }
+}
