@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Hazari Pro (হাজারী - ১০০০ প্রো)</title>
+  <meta name="description" content="হাজারী - ১০০০ প্রো: ৪ জনের বাংলা কার্ড গেম। ফ্রি বট মোড, ডেমো বাজি মোড ও প্রিমিয়াম কার্ড ডিজাইন।" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- LOGIN SCREEN -->
+  <section id="screen-login" class="screen screen-center">
+    <div class="glass-panel login-card">
+      <div class="crest" aria-hidden="true">♠</div>
+      <div class="suit-row" aria-hidden="true">
+        <span style="color:var(--gold-light)">♠</span>
+        <span class="red">♥</span>
+        <span style="color:var(--gold-light)">♣</span>
+        <span class="red">♦</span>
+      </div>
+      <h1 class="brand-title">হাজারী - ১০০০ প্রো</h1>
+      <p class="brand-sub">৪ জনের প্রিমিয়াম বাংলা কার্ড গেম • ফ্রি বট ও ডেমো মোড</p>
+
+      <button id="btn-gmail-login" class="gold-btn full-width">
+        <span>✉</span> জিমেইল দিয়ে লগইন (ডেমো)
+      </button>
+      <button id="btn-guest-login" class="emerald-btn full-width">
+        গেস্ট হিসেবে খেলুন
+      </button>
+
+      <div class="small-link-row">
+        <button id="login-admin-btn" class="icon-circle" title="অ্যাডমিন প্যানেল" aria-label="অ্যাডমিন প্যানেল">
+          🛡
+          <span id="login-admin-badge" class="badge-dot hidden">0</span>
+        </button>
+        <a href="./privacy.html" style="align-self:center;">Privacy Policy</a>
+        <a href="./hazari-pro.apk" download="hazari-pro.apk" style="align-self:center;">APK ডাউনলোড</a>
+      </div>
+      <p style="font-size:11px;color:rgba(209,250,229,0.75);">
+        নোট: এই গেমে কোনো আসল টাকা বা ক্রিপ্টো লেনদেন হয় না; সব ব্যালেন্স শুধুমাত্র ভার্চুয়াল/ডেমো।
+      </p>
+    </div>
+  </section>
+
+  <!-- LOBBY SCREEN -->
+  <section id="screen-lobby" class="screen hidden">
+    <div class="lobby-wrap">
+      <div class="glass-panel lobby-topbar">
+        <div class="row-between">
+          <div class="profile-group">
+            <div class="avatar-gold" id="lobby-avatar">গে</div>
+            <div>
+              <div class="profile-name" id="lobby-user-name">গেস্ট প্লেয়ার</div>
+              <div class="profile-sub" id="lobby-user-sub">গেস্ট মোড</div>
+            </div>
+          </div>
+          <div class="hud-actions">
+            <button id="lobby-rules-btn" class="icon-circle" title="খেলার নিয়ম" aria-label="খেলার নিয়ম">?</button>
+            <button id="lobby-sound-btn" class="icon-circle" title="সাউন্ড" aria-label="সাউন্ড">🔊</button>
+            <button id="lobby-admin-btn" class="icon-circle" title="অ্যাডমিন প্যানেল" aria-label="অ্যাডমিন প্যানেল">
+              🛡
+              <span id="lobby-admin-badge" class="badge-dot hidden">0</span>
+            </button>
+            <button id="lobby-logout-btn" class="icon-circle danger" title="লগআউট" aria-label="লগআউট">⎋</button>
+          </div>
+        </div>
+        <div class="wallet-row">
+          <div class="wallet-pill"><span class="lbl">USDT:</span> <span id="lobby-usdt">25.00</span></div>
+          <div class="wallet-pill bdt"><span class="lbl">৳:</span> <span id="lobby-bdt">500</span></div>
+          <button id="lobby-deposit-btn" class="gold-btn">ডিপোজিট</button>
+        </div>
+      </div>
+
+      <h2 class="section-heading">গেম মোড নির্বাচন করুন</h2>
+
+      <article class="glass-panel mode-card emerald">
+        <div class="mode-head">
+          <div class="mode-icon" aria-hidden="true">🤖</div>
+          <div>
+            <div class="mode-title">ফ্রি মোড (বট)</div>
+            <div class="mode-desc">কোনো ডিপোজিট ছাড়াই ৩ জন স্মার্ট বটের সাথে ফ্রিতে ১০০০ পয়েন্টের ম্যাচ খেলুন।</div>
+          </div>
+        </div>
+        <button id="btn-start-free" class="emerald-btn full-width">▶ ফ্রিতে খেলা শুরু করুন</button>
+      </article>
+
+      <article class="glass-panel mode-card gold">
+        <div class="mode-head">
+          <div class="mode-icon" aria-hidden="true">🏆</div>
+          <div>
+            <div class="mode-title" style="color:var(--gold-light);">বাজি মোড (ভার্চুয়াল/ডেমো USDT)</div>
+            <div class="mode-desc">বাজি নির্বাচন করুন এবং জিতে নিন ৪ গুণ ডেমো পুরস্কার!</div>
+          </div>
+        </div>
+        <div class="bet-grid">
+          <button class="bet-pill" data-bet="0.5">$0.50 USDT</button>
+          <button class="bet-pill active" data-bet="1">$1 USDT</button>
+          <button class="bet-pill" data-bet="2">$2 USDT</button>
+        </div>
+        <button id="btn-start-baji" class="gold-btn full-width">⚡ ডেমো টেবিলে যোগ দিন</button>
+      </article>
+
+      <div class="lobby-footer">
+        <p>নোট: এই গেমে কোনো আসল টাকা বা ক্রিপ্টো লেনদেন হয় না; সব ব্যালেন্স শুধুমাত্র ভার্চুয়াল/ডেমো।</p>
+        <p>
+          <a href="./privacy.html" style="color:var(--gold-light);">Privacy Policy</a> •
+          রিয়েল-টাইম ৪ জনের অনলাইন প্রো মাল্টিপ্লেয়ার Android APK-তে উপলব্ধ।
+        </p>
+        <button id="btn-delete-data" class="danger-text-btn">🗑 ডেটা ও অ্যাকাউন্ট মুছুন</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- GAME TABLE SCREEN -->
+  <section id="screen-game" class="screen hidden">
+    <div class="game-shell">
+      <div class="game-hud">
+        <div class="hud-actions">
+          <button id="game-back-btn" class="icon-circle" title="লবিতে ফিরুন" aria-label="লবিতে ফিরুন">←</button>
+          <span id="game-round-pill" class="hud-pill">রাউন্ড ১</span>
+          <span id="game-mode-pill" class="hud-pill">ফ্রি মোড (বট)</span>
+        </div>
+        <div class="hud-actions">
+          <button id="game-score-btn" class="icon-circle" title="স্কোরবোর্ড" aria-label="স্কোরবোর্ড">≡</button>
+          <button id="game-rules-btn" class="icon-circle" title="নিয়ম" aria-label="নিয়ম">?</button>
+          <button id="game-sound-btn" class="icon-circle" title="সাউন্ড" aria-label="সাউন্ড">🔊</button>
+        </div>
+      </div>
+
+      <div class="table-arena">
+        <!-- Corner square score note button & 2s auto-hiding popup -->
+        <button id="score-note-btn" class="score-note-btn" aria-label="স্কোর নোট">
+          <span style="font-size:16px;">📋</span>
+          <span>নোট</span>
+        </button>
+        <div id="score-note-popup" class="score-note-popup hidden"></div>
+
+        <div id="seat-top" class="seat-badge"></div>
+
+        <div class="bot-row-middle">
+          <div id="seat-left" class="seat-badge"></div>
+          <div id="center-stage" class="center-stage"></div>
+          <div id="seat-right" class="seat-badge"></div>
+        </div>
+      </div>
+
+      <div class="player-area">
+        <div class="player-controls">
+          <strong id="human-score-label" style="color:var(--gold-light);font-size:14px;">আপনি: ০ / ১০০০</strong>
+          <span id="order-warning-chip" class="warn-chip hidden">⚠ বড় সেট প্রথমে রাখুন</span>
+          <div class="hud-actions">
+            <button id="btn-auto-sort" class="outline-btn" style="min-height:42px;padding:6px 14px;">কালার সাজান</button>
+            <button id="btn-ready" class="emerald-btn" style="min-height:42px;padding:6px 16px;">রেডি (READY)</button>
+          </div>
+        </div>
+        <div class="hand-scroll">
+          <div id="hand-groups" class="hand-groups"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="modal-backdrop" class="modal-backdrop hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./engine.js"></script>
+  <script src="./game.js"></script>
+</body>
+</html>
