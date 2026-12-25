@@ -42,12 +42,39 @@ class HazariEngineTest {
         assertEquals(HandType.INDI, indi.type)
 
         assertTrue(troy > colorRunAKQ)
-        assertTrue(colorRunAKQ > colorRunA23)
-        assertTrue(colorRunA23 > colorRunKQJ)
-        assertTrue(colorRunKQJ > run)
+        assertTrue(colorRunAKQ > colorRunKQJ)
+        assertTrue(colorRunKQJ > colorRunA23)
+        assertTrue(colorRunA23 > run)
         assertTrue(run > color)
         assertTrue(color > pair)
         assertTrue(pair > indi)
+    }
+
+    @Test
+    fun runAndColorRunTreatA23AsLowest() {
+        val colorRunAKQ = HazariEngine.evaluateGroup(listOf(c(Suit.SPADES, Rank.ACE), c(Suit.SPADES, Rank.KING), c(Suit.SPADES, Rank.QUEEN)))
+        val colorRunKQJ = HazariEngine.evaluateGroup(listOf(c(Suit.HEARTS, Rank.KING), c(Suit.HEARTS, Rank.QUEEN), c(Suit.HEARTS, Rank.JACK)))
+        val colorRun789 = HazariEngine.evaluateGroup(listOf(c(Suit.CLUBS, Rank.SEVEN), c(Suit.CLUBS, Rank.EIGHT), c(Suit.CLUBS, Rank.NINE)))
+        val colorRun234 = HazariEngine.evaluateGroup(listOf(c(Suit.DIAMONDS, Rank.TWO), c(Suit.DIAMONDS, Rank.THREE), c(Suit.DIAMONDS, Rank.FOUR)))
+        val colorRunA23 = HazariEngine.evaluateGroup(listOf(c(Suit.SPADES, Rank.ACE), c(Suit.SPADES, Rank.TWO), c(Suit.SPADES, Rank.THREE)))
+
+        assertTrue(colorRunAKQ > colorRunKQJ)
+        assertTrue(colorRunKQJ > colorRun789)
+        assertTrue(colorRun789 > colorRun234)
+        assertTrue(colorRun234 > colorRunA23)
+
+        val runAKQ = HazariEngine.evaluateGroup(listOf(c(Suit.SPADES, Rank.ACE), c(Suit.HEARTS, Rank.KING), c(Suit.CLUBS, Rank.QUEEN)))
+        val runKQJ = HazariEngine.evaluateGroup(listOf(c(Suit.SPADES, Rank.KING), c(Suit.HEARTS, Rank.QUEEN), c(Suit.DIAMONDS, Rank.JACK)))
+        val run789 = HazariEngine.evaluateGroup(listOf(c(Suit.SPADES, Rank.SEVEN), c(Suit.HEARTS, Rank.EIGHT), c(Suit.CLUBS, Rank.NINE)))
+        val run234 = HazariEngine.evaluateGroup(listOf(c(Suit.SPADES, Rank.TWO), c(Suit.HEARTS, Rank.THREE), c(Suit.DIAMONDS, Rank.FOUR)))
+        val runA23 = HazariEngine.evaluateGroup(listOf(c(Suit.SPADES, Rank.ACE), c(Suit.HEARTS, Rank.TWO), c(Suit.CLUBS, Rank.THREE)))
+
+        assertTrue(runAKQ > runKQJ)
+        assertTrue(runKQJ > run789)
+        assertTrue(run789 > run234)
+        assertTrue(run234 > runA23)
+        // Color Run A-2-3 still beats any mixed-suit Run
+        assertTrue(colorRunA23 > runAKQ)
     }
 
     @Test

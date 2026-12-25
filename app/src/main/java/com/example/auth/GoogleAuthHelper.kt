@@ -121,17 +121,17 @@ fun onGoogleSignInClicked(
     onAuthCancelled: () -> Unit = {}
 ) {
     val auth = safeFirebaseAuth(context) ?: run {
-        onAuthError("Firebase কনফিগারেশন চালু হয়নি")
+        onAuthError("Firebase configuration is unavailable")
         return
     }
     val activity = context.findActivity() ?: run {
-        onAuthError("Activity context পাওয়া যায়নি")
+        onAuthError("Activity context not found")
         return
     }
     val clientId = try {
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
-        onAuthError("Google Sign-In কনফিগারেশন পাওয়া যায়নি")
+        onAuthError("Google Sign-In configuration not found")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -147,30 +147,38 @@ fun onGoogleSignInClicked(
                     .signInWithCredential(GoogleAuthProvider.getCredential(token, null))
                     .await()
                 val user = result.user
-                if (user != null) onAuthSuccess(user) else onAuthError("লগইন সম্পন্ন হয়নি")
+                if (user != null) onAuthSuccess(user) else onAuthError("Sign-in could not be completed")
             } else {
-                onAuthError("অপ্রত্যাশিত ক্রেডেনশিয়াল টাইপ")
+                onAuthError("Unexpected credential type")
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val msg = e.message.orEmpty()
+            val looksLikeConfigOrReauthFailure = listOf(
+                "reauth", "developer", "12500", "sha", "config", "failed", "not authorized", "[16]", "[10]"
+            ).any { msg.contains(it, ignoreCase = true) }
+            if (looksLikeConfigOrReauthFailure) {
+                onAuthError("Google Sign-In failed ($msg). Make sure this APK is signed with the registered keystore SHA-1.")
+            } else {
+                onAuthCancelled()
+            }
         } catch (e: NoCredentialException) {
             Log.w("Auth", "No Google credentials available on device: ${e.message}", e)
-            onAuthError("এই ডিভাইসে কোনো Google অ্যাকাউন্ট পাওয়া যায়নি। গেস্ট মোডে খেলুন অথবা Google অ্যাকাউন্ট যোগ করুন।")
+            onAuthError("No Google account found on this device. Please play in Guest Mode or add a Google account.")
         } catch (e: GetCredentialUnsupportedException) {
             Log.w("Auth", "Credential Manager unsupported: ${e.message}", e)
-            onAuthError("এই ডিভাইসে Google Sign-In সমর্থিত নয়। অনুগ্রহ করে গেস্ট মোডে খেলুন।")
+            onAuthError("Google Sign-In is not supported on this device. Please play in Guest Mode.")
         } catch (e: GetCredentialProviderConfigurationException) {
             Log.w("Auth", "Credential provider unavailable: ${e.message}", e)
-            onAuthError("Google Sign-In সেবা চালু নেই। অনুগ্রহ করে গেস্ট মোডে খেলুন।")
+            onAuthError("Google Sign-In service is unavailable. Please play in Guest Mode.")
         } catch (e: GetCredentialException) {
             Log.e("Auth", "Credential Manager error", e)
-            onAuthError("Google Sign-In সম্পন্ন করা যায়নি। অনুগ্রহ করে গেস্ট মোডে খেলুন।")
+            onAuthError("Unable to complete Google Sign-In. Please play in Guest Mode.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Google Sign-In ব্যর্থ হয়েছে। গেস্ট মোডে খেলুন।")
+            onAuthError(e.localizedMessage ?: "Google Sign-In failed. Please play in Guest Mode.")
         }
     }
 }

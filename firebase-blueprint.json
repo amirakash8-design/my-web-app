@@ -14,6 +14,15 @@
           "enum": ["waiting", "playing", "finished"],
           "description": "Matchmaking room lifecycle state."
         },
+        "roomType": {
+          "type": "string",
+          "enum": ["free", "bet"],
+          "description": "Room mode: free Online Pro or virtual USDT betting table."
+        },
+        "betUsdt": {
+          "type": "number",
+          "description": "Table stake in virtual/demo USDT (0 for free rooms)."
+        },
         "playerUids": {
           "type": "array",
           "description": "Ordered list of 1 to 4 unique player Auth UIDs (index = seat index)."
@@ -75,12 +84,66 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "LobbyNotice": {
+      "title": "LobbyNotice",
+      "description": "Short announcement written by the admin and shown live in the player lobby.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "Notice message text (up to 200 characters; empty string clears notice)."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the verified admin who published the notice."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["text", "updatedBy", "updatedAt"]
+    },
+    "RoomChatMessage": {
+      "title": "RoomChatMessage",
+      "description": "Real-time chat message shared among players in an Online Pro or Betting Hazari room.",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the room member who sent the message."
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Short display name of the sender (1 to 30 chars)."
+        },
+        "text": {
+          "type": "string",
+          "description": "Chat message body (1 to 160 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["senderUid", "senderName", "text", "createdAt"]
     }
   },
   "firestore": {
     "/pro_rooms/{roomId}": {
       "schema": { "$ref": "ProRoom" },
       "description": "Shared 4-player Online Pro matchmaking rooms and synchronized round state."
+    },
+    "/pro_rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "RoomChatMessage" },
+      "description": "Append-only live chat messages readable and creatable only by players in the parent room."
+    },
+    "/app_config/{docId}": {
+      "schema": { "$ref": "LobbyNotice" },
+      "description": "App-wide read-only configuration including lobby_notice writable only by the verified admin."
     }
   }
 }

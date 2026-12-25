@@ -165,3 +165,172 @@ test("Full 4-player join flow transitions status to playing with 52-card deck", 
     })
   );
 });
+
+test("Betting room supports roomType/betUsdt, blocks tampering, and fills 3/4 -> 4/4", async () => {
+  const created = new Date(Date.now() - 10000);
+  const db1 = testEnv.authenticatedContext(P1).firestore();
+  const db2 = testEnv.authenticatedContext(P2).firestore();
+  const db3 = testEnv.authenticatedContext(P3).firestore();
+  const db4 = testEnv.authenticatedContext(P4).firestore();
+
+  const betRoom = {
+    ...makeWaitingRoom(P1, created),
+    roomType: "bet",
+    betUsdt: 1.0,
+  };
+
+  // Valid bet room creation succeeds (including $0.25) and explicit free room succeeds
+  await assertSucceeds(db1.collection("pro_rooms").doc("bet_room_1").set(betRoom));
+  await assertSucceeds(db1.collection("pro_rooms").doc("bet_room_quarter").set({ ...betRoom, betUsdt: 0.25 }));
+  await assertSucceeds(db1.collection("pro_rooms").doc("free_room_1").set({ ...makeWaitingRoom(P1, created), roomType: "free", betUsdt: 0 }));
+
+  // Invalid roomType or betUsdt > 10 fails
+  await assertFails(
+    db1.collection("pro_rooms").doc("bad_type").set({ ...betRoom, roomType: "vip" })
+  );
+  await assertFails(
+    db1.collection("pro_rooms").doc("bad_stake").set({ ...betRoom, betUsdt: 50 })
+  );
+
+  // Tampering with betUsdt after creation fails
+  await assertFails(
+    db2.collection("pro_rooms").doc("bet_room_1").update({
+      betUsdt: 0.5,
+      updatedAt: new Date(Date.now() - 8000),
+    })
+  );
+
+  // P2 and P3 join, P4 fills 3/4 -> 4/4 and transitions to playing
+  await assertSucceeds(
+    db2.collection("pro_rooms").doc("bet_room_1").update({
+      playerUids: [P1, P2],
+      playerNames: { [P1]: "Player 1", [P2]: "Player 2" },
+      playerInitials: { [P1]: "P", [P2]: "P" },
+      scores: { [P1]: 0, [P2]: 0 },
+      updatedAt: new Date(Date.now() - 7000),
+    })
+  );
+  await assertSucceeds(
+    db3.collection("pro_rooms").doc("bet_room_1").update({
+      playerUids: [P1, P2, P3],
+      playerNames: { [P1]: "Player 1", [P2]: "Player 2", [P3]: "Player 3" },
+      playerInitials: { [P1]: "P", [P2]: "P", [P3]: "P" },
+      scores: { [P1]: 0, [P2]: 0, [P3]: 0 },
+      updatedAt: new Date(Date.now() - 6000),
+    })
+  );
+  await assertSucceeds(
+    db4.collection("pro_rooms").doc("bet_room_1").update({
+      playerUids: [P1, P2, P3, P4],
+      playerNames: { [P1]: "Player 1", [P2]: "Player 2", [P3]: "Player 3", [P4]: "Player 4" },
+      playerInitials: { [P1]: "P", [P2]: "P", [P3]: "P", [P4]: "P" },
+      scores: { [P1]: 0, [P2]: 0, [P3]: 0, [P4]: 0 },
+      status: "playing",
+      dealtDeck: makeDeck52(),
+      readyUids: [],
+      arrangedHands: {},
+      updatedAt: new Date(Date.now() - 4000),
+    })
+  );
+});
+
+test("Lobby notice is readable by signed-in players and writable only by verified admin", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const playerDb = testEnv.authenticatedContext(P1, {
+    email: "player1@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const unverifiedAdminDb = testEnv.authenticatedContext("admin_unverified", {
+    email: "amirakash8@gmail.com",
+    email_verified: false,
+  }).firestore();
+  const adminDb = testEnv.authenticatedContext("admin_uid", {
+    email: "amirakash8@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  const noticePayload = {
+    text: "আজ রাত ৯টায় টুর্নামেন্ট শুরু হবে!",
+    updatedBy: "admin_uid",
+    updatedAt: new Date(Date.now() - 2000),
+  };
+
+  // Non-admin & unverified admin cannot publish notice
+  await assertFails(unauth.collection("app_config").doc("lobby_notice").set(noticePayload));
+  await assertFails(playerDb.collection("app_config").doc("lobby_notice").set({ ...noticePayload, updatedBy: P1 }));
+  await assertFails(unverifiedAdminDb.collection("app_config").doc("lobby_notice").set({ ...noticePayload, updatedBy: "admin_unverified" }));
+
+  // Verified admin can publish valid notice, cannot exceed 200 chars
+  await assertFails(adminDb.collection("app_config").doc("lobby_notice").set({ ...noticePayload, text: "a".repeat(201) }));
+  await assertSucceeds(adminDb.collection("app_config").doc("lobby_notice").set(noticePayload));
+
+  // Signed-in player can get lobby_notice, unauthenticated cannot, list disallowed
+  await assertSucceeds(playerDb.collection("app_config").doc("lobby_notice").get());
+  await assertFails(unauth.collection("app_config").doc("lobby_notice").get());
+  await assertFails(playerDb.collection("app_config").get());
+
+  // Verified admin can clear notice with empty string
+  await assertSucceeds(
+    adminDb.collection("app_config").doc("lobby_notice").update({
+      text: "",
+      updatedBy: "admin_uid",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  // Delete is blocked
+  await assertFails(adminDb.collection("app_config").doc("lobby_notice").delete());
+});
+
+test("Room chat messages are readable/creatable only by room members and strictly validated", async () => {
+  const created = new Date(Date.now() - 10000);
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("pro_rooms").doc("chat_room_1").set({
+      ...makeWaitingRoom(P1, created),
+      status: "playing",
+      playerUids: [P1, P2, P3, P4],
+      playerNames: { [P1]: "P1", [P2]: "P2", [P3]: "P3", [P4]: "P4" },
+      playerInitials: { [P1]: "P", [P2]: "P", [P3]: "P", [P4]: "P" },
+      scores: { [P1]: 0, [P2]: 0, [P3]: 0, [P4]: 0 },
+      dealtDeck: makeDeck52(),
+    });
+  });
+
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const db1 = testEnv.authenticatedContext(P1).firestore();
+  const db2 = testEnv.authenticatedContext(P2).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER).firestore();
+
+  const msgCol1 = db1.collection("pro_rooms").doc("chat_room_1").collection("messages");
+  const msgCol2 = db2.collection("pro_rooms").doc("chat_room_1").collection("messages");
+  const outsiderCol = outsiderDb.collection("pro_rooms").doc("chat_room_1").collection("messages");
+  const unauthCol = unauth.collection("pro_rooms").doc("chat_room_1").collection("messages");
+
+  const validMsg = {
+    senderUid: P1,
+    senderName: "Player 1",
+    text: "সবাইকে শুভকামনা!",
+    createdAt: new Date(Date.now() - 2000),
+  };
+
+  // Room members can query empty messages subcollection and send valid message
+  await assertSucceeds(msgCol1.orderBy("createdAt", "desc").limit(50).get());
+  await assertSucceeds(msgCol1.doc("msg_1").set(validMsg));
+  await assertSucceeds(msgCol2.orderBy("createdAt", "desc").limit(50).get());
+
+  // Unauthenticated and outsiders cannot read or send messages
+  await assertFails(unauthCol.get());
+  await assertFails(unauthCol.doc("msg_unauth").set(validMsg));
+  await assertFails(outsiderCol.get());
+  await assertFails(outsiderCol.doc("msg_out").set({ ...validMsg, senderUid: OUTSIDER }));
+
+  // Spoofed senderUid, empty text, oversized text, extra keys, future timestamp rejected
+  await assertFails(msgCol2.doc("msg_spoof").set({ ...validMsg, senderUid: P1 }));
+  await assertFails(msgCol1.doc("msg_empty").set({ ...validMsg, text: "" }));
+  await assertFails(msgCol1.doc("msg_long").set({ ...validMsg, text: "x".repeat(161) }));
+  await assertFails(msgCol1.doc("msg_extra").set({ ...validMsg, id: "msg_extra" }));
+  await assertFails(msgCol1.doc("msg_future").set({ ...validMsg, createdAt: new Date(Date.now() + 60000) }));
+
+  // Messages are immutable (no update or delete)
+  await assertFails(msgCol1.doc("msg_1").update({ text: "Edited" }));
+  await assertFails(msgCol1.doc("msg_1").delete());
+});

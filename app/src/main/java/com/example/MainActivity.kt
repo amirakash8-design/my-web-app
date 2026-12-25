@@ -1,5 +1,9 @@
 package com.example
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +44,7 @@ import com.example.data.AppScreen
 import com.example.data.GamePhase
 import com.example.ui.components.AdminPanelModal
 import com.example.ui.components.AdminPinModal
+import com.example.ui.components.BetTablesModal
 import com.example.ui.components.ChampionModal
 import com.example.ui.components.DepositModal
 import com.example.ui.components.GmailLoginModal
@@ -46,6 +52,7 @@ import com.example.ui.components.GoogleSignInRequiredModal
 import com.example.ui.components.MatchmakingModal
 import com.example.ui.components.RulesModal
 import com.example.ui.components.ScoreboardModal
+import com.example.ui.components.WithdrawModal
 import com.example.ui.screens.GameTableScreen
 import com.example.ui.screens.LobbyScreen
 import com.example.ui.screens.LoginScreen
@@ -72,7 +79,15 @@ class MainActivity : ComponentActivity() {
 fun HazariApp(viewModel: HazariViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(state.screen, activity) {
+        activity?.requestedOrientation = when (state.screen) {
+            AppScreen.GAME -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            AppScreen.LOGIN, AppScreen.LOBBY -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
 
     var isGoogleSignInLoading by remember { mutableStateOf(false) }
     var googleSignInError by remember { mutableStateOf<String?>(null) }
@@ -80,7 +95,7 @@ fun HazariApp(viewModel: HazariViewModel = viewModel()) {
     val launchGoogleSignIn = {
         val cm = runCatching { CredentialManager.create(context) }.getOrNull()
         if (cm == null) {
-            val msg = "এই ডিভাইসে Google Sign-In উপলব্ধ নেই। অনুগ্রহ করে গেস্ট মোডে খেলুন।"
+            val msg = "Google Sign-In is unavailable on this device. Please play in Guest Mode."
             googleSignInError = msg
             viewModel.showToast(msg)
         } else {
@@ -117,21 +132,30 @@ fun HazariApp(viewModel: HazariViewModel = viewModel()) {
                     viewModel.loginAsGuest()
                 },
                 onOpenAdminPin = { viewModel.openAdminPinModal() },
-                pendingDeposits = state.pendingDepositCount,
+                pendingDeposits = state.pendingAdminCount,
                 isGoogleSignInLoading = isGoogleSignInLoading,
                 googleSignInError = googleSignInError
             )
 
             AppScreen.LOBBY -> LobbyScreen(
                 state = state,
+                onSelectTab = { viewModel.selectLobbyTab(it) },
                 onStartFree = { viewModel.startFreeGame() },
                 onStartOnlinePro = { viewModel.startOnlineProMatchmaking() },
                 onSelectBet = { viewModel.selectBet(it) },
                 onStartOnline = { viewModel.startOnlineGame() },
                 onOpenDeposit = { viewModel.openDepositModal() },
+                onOpenWithdraw = { viewModel.openWithdrawModal() },
+                onClaimDailyBonus = { viewModel.claimDailyLoginBonus() },
+                onApplyReferralCode = { viewModel.applyReferralCode(it) },
+                onShowToast = { viewModel.showToast(it) },
                 onToggleSound = { viewModel.toggleSound() },
                 onOpenAdminPin = { viewModel.openAdminPinModal() },
                 onOpenRules = { viewModel.openRulesModal() },
+                onUpdateName = { viewModel.updateProfileName(it) },
+                onUpdateCountry = { country, flag -> viewModel.updateProfileCountry(country, flag) },
+                onPickPhoto = { viewModel.saveProfilePhoto(it) },
+                onRemovePhoto = { viewModel.removeProfilePhoto() },
                 onLogout = {
                     val wasSignedIn = state.isFirebaseSignedIn
                     viewModel.logout()
@@ -182,7 +206,8 @@ fun HazariApp(viewModel: HazariViewModel = viewModel()) {
                 onToggleSound = { viewModel.toggleSound() },
                 onOpenRules = { viewModel.openRulesModal() },
                 onToggleScoreNote = { viewModel.toggleScoreNote() },
-                onDismissScoreNote = { viewModel.hideScoreNote() }
+                onDismissScoreNote = { viewModel.hideScoreNote() },
+                onOpenChat = { viewModel.openRoomChatModal() }
             )
         }
 
@@ -203,46 +228,98 @@ fun HazariApp(viewModel: HazariViewModel = viewModel()) {
             )
         }
 
+        if (state.showBetTablesModal) {
+            val isFree = state.isFreeTablesLobby
+            BetTablesModal(
+                openRooms = state.openBetRooms,
+                selectedBetUsdt = state.selectedBetUsdt,
+                userUsdtBalance = state.wallet.usdtBalance,
+                isLoading = state.isBetRoomsLoading,
+                errorMessage = state.betRoomsError,
+                isFreeMode = isFree,
+                onJoinRoom = { room -> if (isFree) viewModel.joinFreeRoom(room) else viewModel.joinBetRoom(room) },
+                onCreateRoom = { stake -> if (isFree) viewModel.createFreeTable() else viewModel.createBetTable(stake) },
+                onAutoMatch = { stake -> if (isFree) viewModel.autoMatchFreeTable() else viewModel.autoMatchBetTable(stake) },
+                onDismiss = viewModel::closeBetTablesModal
+            )
+        }
+
         if (state.showMatchmakingModal) {
             MatchmakingModal(
                 room = state.matchmakingRoom,
                 isLoading = state.isMatchmakingLoading,
                 errorMessage = state.matchmakingError,
                 onCancel = viewModel::cancelMatchmaking,
-                onRetry = viewModel::startOnlineProMatchmaking
+                onRetry = {
+                    if (state.activeBetStakeReserved > 0.0 || state.matchmakingRoom?.roomType == "bet") {
+                        viewModel.openBetTablesLobby()
+                    } else {
+                        viewModel.startOnlineProMatchmaking()
+                    }
+                }
             )
         }
 
         if (state.showDepositModal) {
             DepositModal(
                 adminSettings = state.adminSettings,
+                initialCurrency = state.wallet.activeCurrency ?: "USDT",
                 onDismiss = viewModel::closeDepositModal,
                 onSubmit = viewModel::submitDepositRequest,
                 onCopied = viewModel::showToast
             )
         }
 
-        if (state.showAdminPinModal) {
+        if (state.showWithdrawModal) {
+            WithdrawModal(
+                wallet = state.wallet,
+                withdrawHistory = state.withdrawRequests,
+                initialCurrency = state.wallet.activeCurrency ?: "USDT",
+                onDismiss = viewModel::closeWithdrawModal,
+                onSubmit = viewModel::submitWithdrawRequest
+            )
+        }
+
+        if (state.showAdminPinModal && state.isAdminUser) {
             AdminPinModal(
                 errorMessage = state.adminPinError,
+                isSetupMode = !state.adminSettings.hasCustomPin,
                 onDismiss = viewModel::closeAdminPinModal,
                 onVerify = viewModel::verifyAdminPin
             )
         }
 
-        if (state.showAdminPanelModal) {
+        if (state.showAdminPanelModal && state.isAdminUser) {
             AdminPanelModal(
                 settings = state.adminSettings,
                 requests = state.depositRequests,
+                withdrawRequests = state.withdrawRequests,
+                referralRecords = state.referralRecords,
+                adminFeeCollectedBdt = state.adminFeeCollectedBdt,
                 onDismiss = viewModel::closeAdminPanel,
                 onApprove = viewModel::approveDeposit,
                 onReject = viewModel::rejectDeposit,
-                onSaveSettings = viewModel::updateAdminWallets
+                onApproveWithdraw = viewModel::approveWithdraw,
+                onRejectWithdraw = viewModel::rejectWithdraw,
+                onSaveSettings = viewModel::updateAdminWallets,
+                onPublishNotice = viewModel::publishLobbyNotice
             )
         }
 
         if (state.showRulesModal) {
             RulesModal(onDismiss = viewModel::closeRulesModal)
+        }
+
+        if (state.showRoomChatModal && state.screen == AppScreen.GAME) {
+            com.example.ui.components.RoomChatModal(
+                gameMode = state.gameMode,
+                messages = state.roomChatMessages,
+                localUid = state.localChatUid,
+                isSending = state.isSendingChat,
+                errorMessage = state.chatError,
+                onSendMessage = viewModel::sendRoomChatMessage,
+                onDismiss = viewModel::closeRoomChatModal
+            )
         }
 
         if (state.showScoreboardModal && state.screen == AppScreen.GAME && state.phase != GamePhase.MATCH_OVER) {
@@ -297,4 +374,10 @@ fun HazariApp(viewModel: HazariViewModel = viewModel()) {
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

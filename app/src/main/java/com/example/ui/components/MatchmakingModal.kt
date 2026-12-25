@@ -143,15 +143,31 @@ fun MatchmakingModal(
                 }
 
                 Text(
-                    text = if (errorMessage != null) "কানেকশন সমস্যা" else "অনলাইন প্রো সার্চিং...",
+                    text = if (errorMessage != null) "Connection Error" else if (room?.roomType == "bet") "Bet Table Lobby" else "Finding Players...",
                     style = MaterialTheme.typography.titleLarge,
-                    color = if (errorMessage != null) UrgentRedLight else ProCyan,
+                    color = if (errorMessage != null) UrgentRedLight else if (room?.roomType == "bet") GoldLight else ProCyan,
                     textAlign = TextAlign.Center
                 )
 
+                if (room?.roomType == "bet" && room.betUsdt > 0.0) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = GoldMain.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, GoldLight.copy(alpha = 0.65f))
+                    ) {
+                        Text(
+                            text = "Stake: $${"%.2f".format(room.betUsdt)} • Win: $${"%.2f".format(com.example.data.WalletLimits.netBetPrizeUsdt(room.betUsdt))} (৳10 fee)",
+                            color = GoldLight,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
                 Text(
                     text = errorMessage
-                        ?: "অনলাইনে ${HazariEngine.toBengaliDigits(playerCount)}/৪ জন পাওয়া গেছে। ৪ জন পূর্ণ হলে সাথে সাথে খেলা শুরু হবে!",
+                        ?: "Found $playerCount/4 players online. The match starts as soon as 4 players join!",
                     style = MaterialTheme.typography.bodyMedium,
                     color = EmeraldSoftText.copy(alpha = 0.9f),
                     textAlign = TextAlign.Center
@@ -165,7 +181,7 @@ fun MatchmakingModal(
                     ) {
                         for (slot in 0..3) {
                             val uid = playerUids.getOrNull(slot)
-                            val name = if (uid != null) room?.playerNames?.get(uid) ?: "প্লেয়ার" else null
+                            val name = if (uid != null) room?.playerNames?.get(uid) ?: "Player" else null
                             val initial = if (uid != null) room?.playerInitials?.get(uid) ?: name?.take(1) ?: "P" else null
                             val joined = uid != null
 
@@ -203,7 +219,7 @@ fun MatchmakingModal(
                                         }
                                     }
                                     Text(
-                                        text = name ?: "খুঁজছে...",
+                                        text = name ?: "Searching...",
                                         color = if (joined) TextWhite else EmeraldSoftText.copy(alpha = 0.5f),
                                         fontSize = 10.sp,
                                         fontWeight = if (joined) FontWeight.Bold else FontWeight.Normal,
@@ -221,7 +237,7 @@ fun MatchmakingModal(
 
                 if (errorMessage != null) {
                     GoldMetallicButton(
-                        text = "আবার চেষ্টা করুন",
+                        text = "Try Again",
                         onClick = onRetry,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -244,7 +260,7 @@ fun MatchmakingModal(
                     ) {
                         Icon(Icons.Filled.Close, contentDescription = null, tint = TextWhite, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(6.dp))
-                        Text("সার্চ বাতিল করুন", color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("Cancel Search", color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                 }
             }
@@ -273,13 +289,13 @@ fun GoogleSignInRequiredModal(
             ) {
                 Icon(Icons.Filled.Groups, contentDescription = null, tint = ProCyan, modifier = Modifier.size(44.dp))
                 Text(
-                    "Google সাইন-ইন প্রয়োজন",
+                    "Google Sign-In Required",
                     style = MaterialTheme.typography.titleLarge,
                     color = GoldLight,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    "অনলাইন প্রো মোডে আসল ৪ জন খেলোয়াড়ের সাথে রিয়েল-টাইম গেম খেলার জন্য Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন।",
+                    "Sign in with your Google account to browse live open betting tables, search players, and play real-time 4-player matches.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = EmeraldSoftText.copy(alpha = 0.9f),
                     textAlign = TextAlign.Center
@@ -337,7 +353,7 @@ fun GoogleSignInRequiredModal(
                         .clickable(onClick = onDismiss)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("পরে করব", color = EmeraldSoftText, fontWeight = FontWeight.Bold)
+                        Text("Maybe Later", color = EmeraldSoftText, fontWeight = FontWeight.Bold)
                     }
                 }
             }

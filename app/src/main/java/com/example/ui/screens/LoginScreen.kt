@@ -85,20 +85,6 @@ fun LoginScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Subtle Admin Shield button at top-right
-        HudCircleIconButton(
-            icon = Icons.Filled.Shield,
-            contentDescription = "অ্যাডমিন প্যানেল",
-            onClick = onOpenAdminPin,
-            tint = GoldLight,
-            bgColor = Color(0x80000000),
-            borderColor = GoldMain.copy(alpha = 0.45f),
-            badgeCount = pendingDeposits,
-            testTag = "login_admin_button",
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(12.dp)
-        )
 
         Column(
             modifier = Modifier
@@ -167,13 +153,13 @@ fun LoginScreen(
 
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "হাজারী (Hazari)",
+                    text = "Hazari Pro",
                     style = MaterialTheme.typography.displaySmall,
                     color = GoldLight,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "প্লে স্টোর ক্লাসিক ১০০০ পয়েন্ট কার্ড গেম",
+                    text = "Classic 1000-Point Card Game",
                     style = MaterialTheme.typography.titleMedium,
                     color = EmeraldSoftText.copy(alpha = 0.9f),
                     textAlign = TextAlign.Center
@@ -206,7 +192,7 @@ fun LoginScreen(
                             )
                             Spacer(Modifier.size(10.dp))
                             Text(
-                                text = "সাইন ইন হচ্ছে...",
+                                text = "Signing in...",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontSize = 15.sp,
                                     color = CardBlack,
@@ -222,7 +208,7 @@ fun LoginScreen(
                             )
                             Spacer(Modifier.size(10.dp))
                             Text(
-                                text = "জিমেইল দিয়ে লগইন",
+                                text = "Sign in with Google",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontSize = 15.sp,
                                     color = CardBlack,
@@ -250,7 +236,7 @@ fun LoginScreen(
 
                 // Guest Mode Gold Metallic Button
                 GoldMetallicButton(
-                    text = "গেস্ট মোডে খেলুন",
+                    text = "Play as Guest",
                     icon = Icons.Filled.PersonOutline,
                     onClick = onLoginGuest,
                     modifier = Modifier.fillMaxWidth(),
@@ -271,14 +257,14 @@ fun LoginScreen(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = GoldGlow, modifier = Modifier.size(15.dp))
-                        Text("সুরক্ষিত গেমপ্লে", color = EmeraldSoftText.copy(alpha = 0.8f), fontSize = 12.sp)
+                        Text("Fair Gameplay", color = EmeraldSoftText.copy(alpha = 0.8f), fontSize = 12.sp)
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(Icons.Filled.MonetizationOn, contentDescription = null, tint = GoldGlow, modifier = Modifier.size(15.dp))
-                        Text("USDT & টাকা (৳) ডেমো", color = EmeraldSoftText.copy(alpha = 0.8f), fontSize = 12.sp)
+                        Text("USDT & BDT (৳) Demo", color = EmeraldSoftText.copy(alpha = 0.8f), fontSize = 12.sp)
                     }
                 }
             }

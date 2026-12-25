@@ -1,6 +1,9 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,10 +15,15 @@ import com.example.data.GameMode
 import com.example.data.GamePhase
 import com.example.data.HazariStorage
 import com.example.data.HazariUiState
+import com.example.data.LobbyTab
 import com.example.data.ProMatchmakingRepository
 import com.example.data.ProRoom
+import com.example.data.ReferralRecord
+import com.example.data.ReferralStatus
 import com.example.data.RoundScoreRecord
 import com.example.data.UserProfile
+import com.example.data.WalletLimits
+import com.example.data.WithdrawRequest
 import com.example.data.cardFromId
 import com.example.data.formatUsdt
 import com.example.game.HazariEngine
@@ -37,6 +45,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 
 class HazariViewModel(application: Application) : AndroidViewModel(application) {
@@ -60,12 +70,19 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
     private var showdownJob: Job? = null
     private var botReadyJob: Job? = null
     private var roomObserverJob: Job? = null
+    private var roomChatObserverJob: Job? = null
+    private var betRoomsObserverJob: Job? = null
+    private var lobbyNoticeObserverJob: Job? = null
     private var toastJob: Job? = null
     private var roundAutoAdvanceJob: Job? = null
     private var scoreNoteJob: Job? = null
 
+    private var seenChatMessageIds = mutableSetOf<String>()
+    private var initialChatLoaded = false
+
     private var activeOnlineRoundKey: String? = null
     private var showdownStartedForRoundKey: String? = null
+    private var pendingOpenBetTables: Boolean = false
 
     init {
         val savedUser = runCatching { storage.loadUser() }.getOrNull()
@@ -73,10 +90,20 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         val savedSound = runCatching { storage.loadSoundEnabled() }.getOrDefault(true)
         val savedAdmin = runCatching { storage.loadAdminSettings() }.getOrDefault(AdminSettings())
         val savedDeposits = runCatching { storage.loadDeposits() }.getOrDefault(emptyList())
+        val savedWithdraws = runCatching { storage.loadWithdraws() }.getOrDefault(emptyList())
+        val savedReferrals = runCatching { storage.loadReferralRecords() }.getOrDefault(emptyList())
+        val savedPendingCredits = runCatching { storage.loadPendingReferralCredits() }.getOrDefault(emptyMap())
+        val savedAdminFeesBdt = runCatching { storage.loadAdminFeeCollectedBdt() }.getOrDefault(0.0)
+        val referredByMap = runCatching { storage.loadReferredByMap() }.getOrDefault(emptyMap())
 
         sound.enabled = savedSound
 
-        val initialUser = savedUser?.takeIf { it.name.isNotBlank() }
+        val initialUser = savedUser?.takeIf { it.name.isNotBlank() }?.let { u ->
+            val key = accountKeyFor(u.name, u.email, u.isGuest)
+            val code = u.referralCode.takeIf { it.isNotBlank() } ?: storage.getOrCreateReferralCode(key)
+            val refBy = u.referredByCode ?: referredByMap[key]
+            u.copy(referralCode = code, referredByCode = refBy)
+        }
 
         _uiState.update {
             it.copy(
@@ -86,8 +113,20 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 wallet = savedWallet,
                 soundEnabled = savedSound,
                 adminSettings = savedAdmin,
-                depositRequests = savedDeposits
+                depositRequests = savedDeposits,
+                withdrawRequests = savedWithdraws,
+                referralRecords = savedReferrals,
+                pendingReferralCreditsBdt = savedPendingCredits,
+                adminFeeCollectedBdt = savedAdminFeesBdt
             )
+        }
+        if (initialUser != null) {
+            claimPendingReferralBonusFor(initialUser.referralCode, showNotification = true)
+            if (!initialUser.isGuest) {
+                applyDailyBonusIfEligible(initialUser, showToastOnClaim = true)
+            } else {
+                refreshDailyBonusFor(initialUser)
+            }
         }
 
         // Check existing Firebase session off the main thread so startup never blocks input
@@ -99,11 +138,20 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 val displayName = firebaseUser.displayName?.takeIf { it.isNotBlank() }
                     ?: _uiState.value.user?.name
                     ?: firebaseUser.email?.substringBefore("@")
-                    ?: "প্লেয়ার"
+                    ?: "Player"
+                val existing = _uiState.value.user
+                val key = accountKeyFor(displayName, firebaseUser.email, isGuest = false)
+                val myCode = storage.getOrCreateReferralCode(key)
+                val refBy = storage.loadReferredByMap()[key] ?: existing?.referredByCode
                 val profile = UserProfile(
                     name = displayName,
                     email = firebaseUser.email,
-                    isGuest = false
+                    isGuest = false,
+                    country = existing?.country ?: "Bangladesh",
+                    countryFlag = existing?.countryFlag ?: "\uD83C\uDDE7\uD83C\uDDE9",
+                    photoPath = existing?.photoPath,
+                    referralCode = myCode,
+                    referredByCode = refBy
                 )
                 _uiState.update { state ->
                     if (state.screen == AppScreen.GAME) {
@@ -116,82 +164,431 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     }
                 }
+                claimPendingReferralBonusFor(myCode, showNotification = true)
+                applyDailyBonusIfEligible(profile, showToastOnClaim = true)
+                startLobbyNoticeObserver()
             }
         }
     }
 
     // ==================== AUTH & PROFILE ====================
 
+    private fun accountKeyFor(name: String, email: String?, isGuest: Boolean): String {
+        val cleanEmail = email?.trim()?.lowercase()
+        return if (!cleanEmail.isNullOrBlank()) cleanEmail
+        else if (isGuest) "guest:${name.trim().lowercase()}"
+        else "user:${name.trim().lowercase()}"
+    }
+
+    private fun normalizeReferralCode(raw: String): String {
+        return raw.trim().uppercase().replace(" ", "")
+    }
+
+    private fun isValidReferralCodeFormat(code: String): Boolean {
+        return code.length in 5..16 && code.matches(Regex("^[A-Z0-9-]+$"))
+    }
+
     fun onGoogleSignedIn(firebaseUser: FirebaseUser) {
         val displayName = firebaseUser.displayName?.takeIf { it.isNotBlank() }
             ?: firebaseUser.email?.substringBefore("@")
-            ?: "প্লেয়ার"
-        val profile = UserProfile(name = displayName, email = firebaseUser.email, isGuest = false)
+            ?: "Player"
+        val existing = _uiState.value.user
+        val key = accountKeyFor(displayName, firebaseUser.email, isGuest = false)
+        val myCode = storage.getOrCreateReferralCode(key)
+        val refBy = storage.loadReferredByMap()[key]
+        val profile = UserProfile(
+            name = displayName,
+            email = firebaseUser.email,
+            isGuest = false,
+            country = existing?.country ?: "Bangladesh",
+            countryFlag = existing?.countryFlag ?: "\uD83C\uDDE7\uD83C\uDDE9",
+            photoPath = existing?.photoPath,
+            referralCode = myCode,
+            referredByCode = refBy
+        )
         storage.saveUser(profile)
         sound.playReady()
         val wasWaitingForOnline = _uiState.value.showGoogleSignInRequiredModal
+        val openBetAfter = pendingOpenBetTables
+        pendingOpenBetTables = false
         _uiState.update {
             it.copy(
                 user = profile,
                 isFirebaseSignedIn = true,
                 screen = AppScreen.LOBBY,
+                lobbyTab = if (openBetAfter) LobbyTab.BETTING else LobbyTab.CLASSIC_FREE,
                 showGoogleSignInRequiredModal = false,
                 showGmailModal = false
             )
         }
-        showToast("স্বাগতম, $displayName!")
+        val bonusMsg = claimPendingReferralBonusFor(myCode, showNotification = false)
+        val gotDailyBonus = applyDailyBonusIfEligible(profile, showToastOnClaim = false)
+        val welcomeMsg = when {
+            bonusMsg != null && gotDailyBonus -> "$bonusMsg • Daily Login Bonus: +৳1!"
+            bonusMsg != null -> bonusMsg
+            gotDailyBonus -> "Welcome, $displayName! Daily Login Bonus: +৳1 added to balance!"
+            else -> "Welcome, $displayName!"
+        }
+        showToast(welcomeMsg)
+        startLobbyNoticeObserver()
         if (wasWaitingForOnline) {
-            startOnlineProMatchmaking()
+            if (openBetAfter) openBetTablesLobby()
+            else startOnlineProMatchmaking()
         }
     }
 
     fun openGmailModal() = _uiState.update { it.copy(showGmailModal = true) }
     fun closeGmailModal() = _uiState.update { it.copy(showGmailModal = false) }
-    fun closeGoogleSignInRequiredModal() = _uiState.update { it.copy(showGoogleSignInRequiredModal = false) }
+    fun closeGoogleSignInRequiredModal() {
+        pendingOpenBetTables = false
+        _uiState.update { it.copy(showGoogleSignInRequiredModal = false) }
+    }
 
-    fun submitGmailLogin(email: String, displayName: String) {
-        val cleanName = displayName.trim().ifBlank { "রাফি আহমেদ" }
-        val cleanEmail = email.trim().ifBlank { "player.bd@gmail.com" }
-        val user = UserProfile(name = cleanName, email = cleanEmail, isGuest = false)
+    fun submitGmailLogin(email: String, displayName: String, referralCodeInput: String = "") {
+        val cleanName = displayName.trim().ifBlank { "Rafi Ahmed" }
+        val cleanEmail = email.trim().ifBlank { "player@gmail.com" }
+        val existing = _uiState.value.user
+        val key = accountKeyFor(cleanName, cleanEmail, isGuest = false)
+        val myCode = storage.getOrCreateReferralCode(key)
+        val refByMap = storage.loadReferredByMap()
+        val user = UserProfile(
+            name = cleanName,
+            email = cleanEmail,
+            isGuest = false,
+            country = existing?.country ?: "Bangladesh",
+            countryFlag = existing?.countryFlag ?: "\uD83C\uDDE7\uD83C\uDDE9",
+            photoPath = existing?.photoPath,
+            referralCode = myCode,
+            referredByCode = refByMap[key]
+        )
         storage.saveUser(user)
         sound.playReady()
         _uiState.update {
             it.copy(
                 user = user,
                 screen = AppScreen.LOBBY,
+                lobbyTab = LobbyTab.CLASSIC_FREE,
                 showGmailModal = false
             )
         }
-        showToast("স্বাগতম, $cleanName!")
+        val cleanRef = normalizeReferralCode(referralCodeInput)
+        if (cleanRef.isNotBlank() && user.referredByCode == null) {
+            val refError = applyReferralCodeInternal(cleanRef, user)
+            if (refError != null) {
+                showToast("Welcome, $cleanName! ($refError)")
+                return
+            }
+        }
+        val bonusMsg = claimPendingReferralBonusFor(myCode, showNotification = false)
+        val gotDailyBonus = applyDailyBonusIfEligible(user, showToastOnClaim = false)
+        val welcomeMsg = when {
+            bonusMsg != null && gotDailyBonus -> "$bonusMsg • Daily Login Bonus: +৳1!"
+            bonusMsg != null -> bonusMsg
+            gotDailyBonus -> "Welcome, $cleanName! Daily Login Bonus: +৳1 added to balance!"
+            else -> "Welcome, $cleanName!"
+        }
+        showToast(welcomeMsg)
     }
 
     fun loginAsGuest() {
-        val user = UserProfile(name = "গেস্ট প্লেয়ার", email = null, isGuest = true)
+        val key = accountKeyFor("Guest Player", null, isGuest = true)
+        val myCode = storage.getOrCreateReferralCode(key)
+        val refBy = storage.loadReferredByMap()[key]
+        val user = UserProfile(
+            name = "Guest Player",
+            email = null,
+            isGuest = true,
+            referralCode = myCode,
+            referredByCode = refBy
+        )
         storage.saveUser(user)
         _uiState.update {
             it.copy(
                 user = user,
-                screen = AppScreen.LOBBY
+                dailyBonus = com.example.data.DailyBonusState(),
+                screen = AppScreen.LOBBY,
+                lobbyTab = LobbyTab.CLASSIC_FREE
             )
         }
         sound.playCardTap()
+        claimPendingReferralBonusFor(myCode, showNotification = true)
+    }
+
+    private fun todayDateKey(): String {
+        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+    }
+
+    private fun yesterdayDateKey(): String {
+        val cal = java.util.Calendar.getInstance()
+        cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time)
+    }
+
+    private fun refreshDailyBonusFor(user: UserProfile) {
+        val key = accountKeyFor(user.name, user.email, user.isGuest)
+        val loaded = storage.loadDailyBonus(key, todayDateKey())
+        _uiState.update { it.copy(dailyBonus = loaded) }
+    }
+
+    private fun applyDailyBonusIfEligible(user: UserProfile, showToastOnClaim: Boolean): Boolean {
+        // Daily ৳1 login bonus is ONLY for Gmail/Google signed-in accounts (never Guest mode)
+        if (user.isGuest || user.email.isNullOrBlank()) {
+            _uiState.update { it.copy(dailyBonus = com.example.data.DailyBonusState()) }
+            return false
+        }
+        val key = accountKeyFor(user.name, user.email, user.isGuest)
+        val today = todayDateKey()
+        val yesterday = yesterdayDateKey()
+        val current = storage.loadDailyBonus(key, today)
+        if (current.lastClaimDate == today) {
+            _uiState.update { it.copy(dailyBonus = current.copy(claimedToday = true)) }
+            return false
+        }
+        val nextStreak = if (current.lastClaimDate == yesterday) current.streakDays + 1 else 1
+        val updated = com.example.data.DailyBonusState(
+            bonusBalance = current.bonusBalance + WalletLimits.DAILY_BONUS_BDT.toInt(),
+            lastClaimDate = today,
+            streakDays = nextStreak,
+            claimedToday = true
+        )
+        val currentWallet = _uiState.value.wallet
+        val addedUsdt = WalletLimits.dailyBonusUsdtExact
+        val newUsdt = kotlin.math.round((currentWallet.usdtBalance + addedUsdt) * 1000.0) / 1000.0
+        val newWallet = currentWallet.copy(
+            usdtBalance = newUsdt,
+            bdtBalance = WalletLimits.usdtToBdt(newUsdt)
+        )
+        storage.saveDailyBonus(key, updated)
+        storage.saveWallet(newWallet)
+        _uiState.update {
+            it.copy(
+                wallet = newWallet,
+                dailyBonus = updated
+            )
+        }
+        if (showToastOnClaim) {
+            showToast("Daily Login Bonus: +৳1 added to balance! (Day $nextStreak streak)")
+        }
+        return true
+    }
+
+    fun claimDailyLoginBonus() {
+        val user = _uiState.value.user ?: run {
+            showToast("Please sign in with Gmail first")
+            return
+        }
+        if (user.isGuest || user.email.isNullOrBlank()) {
+            showToast("Daily ৳1 bonus is only for Gmail login accounts, not Guest mode.")
+            return
+        }
+        val claimed = applyDailyBonusIfEligible(user, showToastOnClaim = false)
+        if (claimed) {
+            sound.playReady()
+            val streak = _uiState.value.dailyBonus.streakDays
+            showToast("Daily Login Bonus: +৳1 added to balance! (Day $streak streak)")
+        } else {
+            showToast("Today's ৳1 bonus is already claimed. Come back tomorrow!")
+        }
+    }
+
+    fun applyReferralCode(rawCode: String) {
+        val current = _uiState.value.user ?: run {
+            showToast("Please log in first")
+            return
+        }
+        val error = applyReferralCodeInternal(rawCode, current)
+        if (error != null) {
+            showToast(error)
+        } else {
+            val clean = normalizeReferralCode(rawCode)
+            sound.playReady()
+            showToast("Invite code $clean applied! Your inviter gets ৳5 once your first deposit is approved.")
+        }
+    }
+
+    private fun applyReferralCodeInternal(rawCode: String, user: UserProfile): String? {
+        val cleanCode = normalizeReferralCode(rawCode)
+        if (cleanCode.isBlank()) return "Please enter an invite code"
+        if (!isValidReferralCodeFormat(cleanCode)) return "Invalid invite code format (e.g. HZ-XXXXXX)"
+        if (cleanCode == user.referralCode.uppercase()) return "You cannot use your own invite code"
+        val accountKey = accountKeyFor(user.name, user.email, user.isGuest)
+        val refByMap = storage.loadReferredByMap().toMutableMap()
+        if (!user.referredByCode.isNullOrBlank() || refByMap.containsKey(accountKey)) {
+            return "You have already applied an invite code"
+        }
+
+        val newRecord = ReferralRecord(
+            id = "R" + UUID.randomUUID().toString().take(7).uppercase(),
+            referrerCode = cleanCode,
+            referredUserName = user.name,
+            referredAccountKey = accountKey,
+            bonusBdt = WalletLimits.REFERRAL_BONUS_BDT,
+            status = ReferralStatus.PENDING_DEPOSIT,
+            createdAt = System.currentTimeMillis()
+        )
+        refByMap[accountKey] = cleanCode
+        storage.saveReferredByMap(refByMap)
+
+        val updatedUser = user.copy(referredByCode = cleanCode)
+        storage.saveUser(updatedUser)
+
+        val updatedRecords = listOf(newRecord) + _uiState.value.referralRecords
+        storage.saveReferralRecords(updatedRecords)
+        _uiState.update {
+            it.copy(
+                user = updatedUser,
+                referralRecords = updatedRecords
+            )
+        }
+        return null
+    }
+
+    private fun claimPendingReferralBonusFor(referralCode: String, showNotification: Boolean): String? {
+        val code = normalizeReferralCode(referralCode)
+        if (code.isBlank()) return null
+        val credits = _uiState.value.pendingReferralCreditsBdt.toMutableMap()
+        val pendingBdt = credits[code] ?: return null
+        if (pendingBdt <= 0.0) return null
+
+        credits.remove(code)
+        storage.savePendingReferralCredits(credits)
+
+        val addedUsdt = WalletLimits.bdtToUsdt(pendingBdt)
+        val oldWallet = _uiState.value.wallet
+        val newUsdt = oldWallet.usdtBalance + addedUsdt
+        val newWallet = oldWallet.copy(
+            usdtBalance = newUsdt,
+            bdtBalance = WalletLimits.usdtToBdt(newUsdt)
+        )
+        storage.saveWallet(newWallet)
+        _uiState.update {
+            it.copy(
+                wallet = newWallet,
+                pendingReferralCreditsBdt = credits
+            )
+        }
+        val msg = "Referral bonus credited: +৳${pendingBdt.toInt()} (≈ +$${formatUsdt(addedUsdt)} USDT)!"
+        if (showNotification) showToast(msg)
+        return msg
+    }
+
+    fun selectLobbyTab(tab: LobbyTab) {
+        sound.playCardTap()
+        _uiState.update { it.copy(lobbyTab = tab) }
+    }
+
+    fun updateProfileName(newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) {
+            showToast("Please enter a valid name")
+            return
+        }
+        val current = _uiState.value.user ?: run {
+            val k = accountKeyFor(clean, null, isGuest = true)
+            UserProfile(name = clean, email = null, isGuest = true, referralCode = storage.getOrCreateReferralCode(k))
+        }
+        val oldKey = accountKeyFor(current.name, current.email, current.isGuest)
+        val safeName = clean.take(32)
+        val updated = current.copy(name = safeName)
+        storage.saveUser(updated)
+
+        val updatedRecords = _uiState.value.referralRecords.map { rec ->
+            if (rec.referredAccountKey == oldKey && rec.status == ReferralStatus.PENDING_DEPOSIT) {
+                rec.copy(referredUserName = safeName)
+            } else rec
+        }
+        if (updatedRecords != _uiState.value.referralRecords) {
+            storage.saveReferralRecords(updatedRecords)
+        }
+
+        sound.playReady()
+        _uiState.update { it.copy(user = updated, referralRecords = updatedRecords) }
+        showToast("Profile name updated!")
+    }
+
+    fun updateProfileCountry(country: String, flag: String) {
+        val current = _uiState.value.user ?: UserProfile(name = "Guest Player", email = null, isGuest = true)
+        val updated = current.copy(country = country, countryFlag = flag)
+        storage.saveUser(updated)
+        sound.playCardTap()
+        _uiState.update { it.copy(user = updated) }
+        showToast("Country set to $country")
+    }
+
+    fun saveProfilePhoto(uri: Uri) {
+        val appContext = getApplication<Application>()
+        viewModelScope.launch {
+            val savedPath = withContext(Dispatchers.IO) {
+                runCatching {
+                    val raw = appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream)
+                    } ?: return@runCatching null
+
+                    val maxDim = 256
+                    val scale = minOf(maxDim.toFloat() / raw.width, maxDim.toFloat() / raw.height, 1f)
+                    val targetW = (raw.width * scale).toInt().coerceAtLeast(1)
+                    val targetH = (raw.height * scale).toInt().coerceAtLeast(1)
+                    val scaled = if (targetW != raw.width || targetH != raw.height) {
+                        Bitmap.createScaledBitmap(raw, targetW, targetH, true)
+                    } else raw
+
+                    val dest = File(appContext.filesDir, "profile_avatar.jpg")
+                    FileOutputStream(dest).use { out ->
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                    }
+                    if (scaled !== raw) scaled.recycle()
+                    raw.recycle()
+                    dest.absolutePath
+                }.getOrNull()
+            }
+
+            if (savedPath != null) {
+                val current = _uiState.value.user ?: UserProfile(name = "Guest Player", email = null, isGuest = true)
+                val updated = current.copy(photoPath = savedPath)
+                storage.saveUser(updated)
+                sound.playReady()
+                _uiState.update { it.copy(user = updated) }
+                showToast("Profile photo updated!")
+            } else {
+                showToast("Could not load selected image")
+            }
+        }
+    }
+
+    fun removeProfilePhoto() {
+        val appContext = getApplication<Application>()
+        runCatching { File(appContext.filesDir, "profile_avatar.jpg").delete() }
+        val current = _uiState.value.user ?: return
+        val updated = current.copy(photoPath = null)
+        storage.saveUser(updated)
+        sound.playCardTap()
+        _uiState.update { it.copy(user = updated) }
+        showToast("Profile photo removed")
     }
 
     fun logout() {
         cancelAllRoomAndGameJobs()
+        cancelLobbyNoticeObserver()
         storage.saveUser(null)
         _uiState.update {
             it.copy(
                 user = null,
+                dailyBonus = com.example.data.DailyBonusState(),
                 isFirebaseSignedIn = false,
                 screen = AppScreen.LOGIN,
                 showAdminPanelModal = false,
                 showAdminPinModal = false,
                 showDepositModal = false,
+                showWithdrawModal = false,
                 showScoreboardModal = false,
                 showScoreNote = false,
                 roundSummaryCountdownSeconds = 0,
                 showMatchmakingModal = false,
+                showBetTablesModal = false,
+                openBetRooms = emptyList(),
+                isBetRoomsLoading = false,
+                betRoomsError = null,
+                activeBetStakeReserved = 0.0,
                 showGoogleSignInRequiredModal = false,
                 activeRoomId = null,
                 matchmakingRoom = null
@@ -201,10 +598,11 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteAccountAndData() {
         cancelAllRoomAndGameJobs()
+        cancelLobbyNoticeObserver()
         storage.clearAllData()
         sound.enabled = true
         _uiState.value = HazariUiState(screen = AppScreen.LOGIN)
-        showToast("সব লোকাল ডেটা ও অ্যাকাউন্ট তথ্য মুছে ফেলা হয়েছে।")
+        showToast("All local data and account info have been deleted.")
     }
 
     fun toggleSound() {
@@ -228,15 +626,23 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
     fun submitDepositRequest(currency: String, amountStr: String, txId: String) {
         val amount = amountStr.trim().toDoubleOrNull()
         if (amount == null || amount <= 0.0) {
-            showToast("সঠিক পরিমাণ (Amount) লিখুন")
+            showToast("Please enter a valid amount")
+            return
+        }
+        val minDeposit = if (currency == "USDT") WalletLimits.MIN_DEPOSIT_USDT else WalletLimits.MIN_DEPOSIT_BDT
+        if (amount < minDeposit) {
+            showToast(
+                if (currency == "USDT") "Minimum deposit is 2 USDT"
+                else "Minimum deposit is ৳250"
+            )
             return
         }
         val cleanTx = txId.trim()
         if (cleanTx.length < 4) {
-            showToast("সঠিক ট্রানজেকশন আইডি (TxID) দিন")
+            showToast("Please enter a valid Transaction ID (TxID)")
             return
         }
-        val userName = _uiState.value.user?.name ?: "প্লেয়ার"
+        val userName = _uiState.value.user?.name ?: "Player"
         val req = DepositRequest(
             id = UUID.randomUUID().toString().take(8).uppercase(),
             userName = userName,
@@ -255,13 +661,83 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 showDepositModal = false
             )
         }
-        showToast("ডিপোজিট রিকোয়েস্ট জমা হয়েছে! অ্যাডমিন অ্যাপ্রুভাল অপেক্ষমাণ।")
+        showToast("Deposit request submitted! Pending admin approval.")
+    }
+
+    fun openWithdrawModal() = _uiState.update { it.copy(showWithdrawModal = true) }
+    fun closeWithdrawModal() = _uiState.update { it.copy(showWithdrawModal = false) }
+
+    fun submitWithdrawRequest(currency: String, method: String, amountStr: String, destination: String) {
+        val amount = amountStr.trim().toDoubleOrNull()
+        if (amount == null || amount <= 0.0) {
+            showToast("Please enter a valid withdrawal amount")
+            return
+        }
+        val minWithdraw = if (currency == "USDT") WalletLimits.MIN_WITHDRAW_USDT else WalletLimits.MIN_WITHDRAW_BDT
+        if (amount < minWithdraw) {
+            showToast(
+                if (currency == "USDT") "Minimum withdrawal is 5 USDT"
+                else "Minimum withdrawal is ৳500"
+            )
+            return
+        }
+        val cleanDest = destination.trim()
+        if (cleanDest.length < 6) {
+            showToast(
+                if (currency == "USDT") "Please enter a valid USDT wallet address"
+                else "Please enter a valid $method number"
+            )
+            return
+        }
+
+        val currentWallet = _uiState.value.wallet
+        val usdtRequired = if (currency == "USDT") amount else WalletLimits.bdtToUsdt(amount)
+        if (usdtRequired > currentWallet.usdtBalance + 1e-9) {
+            val availLabel = if (currency == "USDT") {
+                "$${formatUsdt(currentWallet.usdtBalance)} USDT"
+            } else {
+                "৳${kotlin.math.round(currentWallet.bdtEquivalent).toInt()} (≈ $${formatUsdt(currentWallet.usdtBalance)} USDT)"
+            }
+            showToast("Insufficient balance! Available: $availLabel")
+            return
+        }
+
+        val updatedUsdt = (currentWallet.usdtBalance - usdtRequired).coerceAtLeast(0.0)
+        val newWallet = currentWallet.copy(
+            usdtBalance = updatedUsdt,
+            bdtBalance = WalletLimits.usdtToBdt(updatedUsdt)
+        )
+
+        val userName = _uiState.value.user?.name ?: "Player"
+        val req = WithdrawRequest(
+            id = "W" + UUID.randomUUID().toString().take(7).uppercase(),
+            userName = userName,
+            currency = currency,
+            method = method,
+            amount = amount,
+            destination = cleanDest,
+            timestamp = System.currentTimeMillis(),
+            status = DepositStatus.PENDING
+        )
+        val updated = listOf(req) + _uiState.value.withdrawRequests
+        storage.saveWallet(newWallet)
+        storage.saveWithdraws(updated)
+        sound.playReady()
+        _uiState.update {
+            it.copy(
+                wallet = newWallet,
+                withdrawRequests = updated,
+                showWithdrawModal = false
+            )
+        }
+        showToast("Withdraw request submitted! Pending admin approval.")
     }
 
     // ==================== ADMIN PANEL ====================
 
-    fun openAdminPinModal() = _uiState.update {
-        it.copy(showAdminPinModal = true, adminPinError = null)
+    fun openAdminPinModal() {
+        if (!_uiState.value.isAdminUser) return
+        _uiState.update { it.copy(showAdminPinModal = true, adminPinError = null) }
     }
 
     fun closeAdminPinModal() = _uiState.update {
@@ -269,7 +745,30 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun verifyAdminPin(pin: String) {
-        if (pin.trim() == _uiState.value.adminSettings.adminPin) {
+        if (!_uiState.value.isAdminUser) return
+        val cleanPin = pin.trim()
+        val settings = _uiState.value.adminSettings
+        if (!settings.hasCustomPin) {
+            if (cleanPin.length !in 4..8 || !cleanPin.all { it.isDigit() }) {
+                _uiState.update { it.copy(adminPinError = "Please choose a 4–8 digit numeric PIN") }
+                return
+            }
+            val updated = settings.copy(adminPin = cleanPin, hasCustomPin = true)
+            storage.saveAdminSettings(updated)
+            sound.playReady()
+            _uiState.update {
+                it.copy(
+                    adminSettings = updated,
+                    showAdminPinModal = false,
+                    showAdminPanelModal = true,
+                    adminPinError = null
+                )
+            }
+            showToast("Custom Admin PIN saved!")
+            return
+        }
+
+        if (cleanPin == settings.adminPin) {
             sound.playReady()
             _uiState.update {
                 it.copy(
@@ -279,38 +778,85 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
         } else {
-            _uiState.update { it.copy(adminPinError = "ভুল পিন! (ডিফল্ট: 1234)") }
+            _uiState.update { it.copy(adminPinError = "Incorrect PIN! Please try again.") }
         }
     }
 
     fun closeAdminPanel() = _uiState.update { it.copy(showAdminPanelModal = false) }
 
     fun approveDeposit(id: String) {
+        if (!_uiState.value.isAdminUser) return
         val current = _uiState.value.depositRequests
         val target = current.firstOrNull { it.id == id && it.status == DepositStatus.PENDING } ?: return
         val updatedRequests = current.map {
             if (it.id == id) it.copy(status = DepositStatus.APPROVED) else it
         }
         val oldWallet = _uiState.value.wallet
-        val newWallet = if (target.currency == "USDT") {
-            oldWallet.copy(usdtBalance = oldWallet.usdtBalance + target.amount)
-        } else {
-            oldWallet.copy(bdtBalance = oldWallet.bdtBalance + target.amount)
+        val addedUsdt = if (target.currency == "USDT") target.amount else WalletLimits.bdtToUsdt(target.amount)
+        var updatedUsdt = oldWallet.usdtBalance + addedUsdt
+
+        // Trigger one-time ৳5 referral bonus for the inviter when the referred player's FIRST deposit is approved
+        val currentUser = _uiState.value.user
+        val currentKey = currentUser?.let { accountKeyFor(it.name, it.email, it.isGuest) }
+        val currentRecords = _uiState.value.referralRecords
+        val matchedReferral = currentRecords.firstOrNull { rec ->
+            rec.status == ReferralStatus.PENDING_DEPOSIT && (
+                rec.referredUserName.equals(target.userName, ignoreCase = true) ||
+                    (currentKey != null && rec.referredAccountKey == currentKey && target.userName.equals(currentUser.name, ignoreCase = true))
+                )
         }
+
+        var updatedRecords = currentRecords
+        var updatedCredits = _uiState.value.pendingReferralCreditsBdt
+        var referralToastSuffix = ""
+        if (matchedReferral != null) {
+            val bonusBdt = matchedReferral.bonusBdt
+            val bonusUsdt = WalletLimits.bdtToUsdt(bonusBdt)
+            updatedRecords = currentRecords.map { rec ->
+                if (rec.id == matchedReferral.id) {
+                    rec.copy(status = ReferralStatus.REWARDED, rewardedAt = System.currentTimeMillis())
+                } else rec
+            }
+            storage.saveReferralRecords(updatedRecords)
+
+            if (currentUser != null && currentUser.referralCode.equals(matchedReferral.referrerCode, ignoreCase = true)) {
+                updatedUsdt += bonusUsdt
+                referralToastSuffix = " • +৳${bonusBdt.toInt()} referral bonus added!"
+            } else {
+                val mutableCredits = updatedCredits.toMutableMap()
+                mutableCredits[matchedReferral.referrerCode] = (mutableCredits[matchedReferral.referrerCode] ?: 0.0) + bonusBdt
+                updatedCredits = mutableCredits
+                storage.savePendingReferralCredits(updatedCredits)
+                referralToastSuffix = " • Inviter ${matchedReferral.referrerCode} earned +৳${bonusBdt.toInt()}!"
+            }
+        }
+
+        val newWallet = oldWallet.copy(
+            usdtBalance = updatedUsdt,
+            bdtBalance = WalletLimits.usdtToBdt(updatedUsdt),
+            activeCurrency = target.currency
+        )
         storage.saveDeposits(updatedRequests)
         storage.saveWallet(newWallet)
         sound.playTrickWin()
         _uiState.update {
             it.copy(
                 depositRequests = updatedRequests,
-                wallet = newWallet
+                wallet = newWallet,
+                referralRecords = updatedRecords,
+                pendingReferralCreditsBdt = updatedCredits
             )
         }
-        val currLabel = if (target.currency == "BDT") "৳ (BDT)" else target.currency
-        showToast("অনুমোদিত: +${target.amount} $currLabel")
+        val msg = if (target.currency == "BDT") {
+            "Approved: ৳${target.amount.toInt()} converted to +$${formatUsdt(addedUsdt)} USDT (1 USDT = ৳125)$referralToastSuffix"
+        } else {
+            "Approved: +$${formatUsdt(target.amount)} USDT$referralToastSuffix"
+        }
+        showToast(msg)
     }
 
     fun rejectDeposit(id: String) {
+        if (!_uiState.value.isAdminUser) return
         val updatedRequests = _uiState.value.depositRequests.map {
             if (it.id == id && it.status == DepositStatus.PENDING) {
                 it.copy(status = DepositStatus.REJECTED)
@@ -319,20 +865,122 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         storage.saveDeposits(updatedRequests)
         sound.playCardTap()
         _uiState.update { it.copy(depositRequests = updatedRequests) }
-        showToast("রিকোয়েস্ট বাতিল করা হয়েছে")
+        showToast("Request rejected")
     }
 
-    fun updateAdminWallets(usdtAddr: String, bdtNumber: String, newPin: String) {
+    fun approveWithdraw(id: String) {
+        if (!_uiState.value.isAdminUser) return
+        val current = _uiState.value.withdrawRequests
+        val target = current.firstOrNull { it.id == id && it.status == DepositStatus.PENDING } ?: return
+        val updatedRequests = current.map {
+            if (it.id == id) it.copy(status = DepositStatus.APPROVED) else it
+        }
+        storage.saveWithdraws(updatedRequests)
+        sound.playTrickWin()
+        _uiState.update { it.copy(withdrawRequests = updatedRequests) }
+        val currLabel = if (target.currency == "BDT") "৳${target.amount.toInt()}" else "$${formatUsdt(target.amount)} USDT"
+        showToast("Withdrawal approved: $currLabel (Demo)")
+    }
+
+    fun rejectWithdraw(id: String) {
+        if (!_uiState.value.isAdminUser) return
+        val current = _uiState.value.withdrawRequests
+        val target = current.firstOrNull { it.id == id && it.status == DepositStatus.PENDING } ?: return
+        val updatedRequests = current.map {
+            if (it.id == id) it.copy(status = DepositStatus.REJECTED) else it
+        }
+        val oldWallet = _uiState.value.wallet
+        val refundUsdt = if (target.currency == "USDT") target.amount else WalletLimits.bdtToUsdt(target.amount)
+        val updatedUsdt = oldWallet.usdtBalance + refundUsdt
+        val refundedWallet = oldWallet.copy(
+            usdtBalance = updatedUsdt,
+            bdtBalance = WalletLimits.usdtToBdt(updatedUsdt)
+        )
+        storage.saveWithdraws(updatedRequests)
+        storage.saveWallet(refundedWallet)
+        sound.playCardTap()
+        _uiState.update {
+            it.copy(
+                withdrawRequests = updatedRequests,
+                wallet = refundedWallet
+            )
+        }
+        val currLabel = if (target.currency == "BDT") {
+            "৳${target.amount.toInt()} (+$${formatUsdt(refundUsdt)} USDT)"
+        } else {
+            "$${formatUsdt(target.amount)} USDT"
+        }
+        showToast("Withdrawal rejected — refunded $currLabel")
+    }
+
+    private fun startLobbyNoticeObserver() {
+        val repo = matchmakingRepo ?: return
+        lobbyNoticeObserverJob?.cancel()
+        lobbyNoticeObserverJob = viewModelScope.launch {
+            repo.observeLobbyNotice().collect { remoteText ->
+                val clean = remoteText.trim().take(200)
+                val current = _uiState.value.adminSettings
+                if (clean != current.lobbyNotice) {
+                    val updated = current.copy(lobbyNotice = clean)
+                    storage.saveAdminSettings(updated)
+                    _uiState.update { it.copy(adminSettings = updated) }
+                }
+            }
+        }
+    }
+
+    private fun cancelLobbyNoticeObserver() {
+        lobbyNoticeObserverJob?.cancel()
+        lobbyNoticeObserverJob = null
+    }
+
+    fun publishLobbyNotice(noticeText: String) {
+        if (!_uiState.value.isAdminUser) return
+        val clean = noticeText.trim().take(200)
+        val updated = _uiState.value.adminSettings.copy(lobbyNotice = clean)
+        storage.saveAdminSettings(updated)
+        _uiState.update { it.copy(adminSettings = updated) }
+        sound.playReady()
+
+        val repo = matchmakingRepo
+        if (repo != null && _uiState.value.isFirebaseSignedIn) {
+            viewModelScope.launch {
+                val res = repo.publishLobbyNotice(clean)
+                if (res.isSuccess) {
+                    showToast(if (clean.isBlank()) "Lobby notice cleared!" else "Lobby notice published live!")
+                } else {
+                    showToast(if (clean.isBlank()) "Notice cleared locally (sync failed)." else "Notice saved locally (cloud sync failed).")
+                }
+            }
+        } else {
+            showToast(if (clean.isBlank()) "Lobby notice cleared!" else "Lobby notice published!")
+        }
+    }
+
+    fun updateAdminWallets(
+        usdtAddr: String,
+        binanceUid: String,
+        bdtNumber: String,
+        newPin: String,
+        bdtPaymentType: String
+    ) {
+        if (!_uiState.value.isAdminUser) return
         val old = _uiState.value.adminSettings
-        val updated = AdminSettings(
+        val cleanNewPin = newPin.trim()
+        val pinValid = cleanNewPin.length in 4..8 && cleanNewPin.all { it.isDigit() }
+        val normalizedType = com.example.data.BdtPaymentTypes.normalize(bdtPaymentType)
+        val updated = old.copy(
             usdtWalletAddress = usdtAddr.trim().ifBlank { old.usdtWalletAddress },
+            binanceUid = binanceUid.trim(),
             bdtPaymentNumber = bdtNumber.trim().ifBlank { old.bdtPaymentNumber },
-            adminPin = newPin.trim().takeIf { it.length >= 4 } ?: old.adminPin
+            bdtPaymentType = normalizedType,
+            adminPin = if (pinValid) cleanNewPin else old.adminPin,
+            hasCustomPin = if (pinValid) true else old.hasCustomPin
         )
         storage.saveAdminSettings(updated)
         sound.playReady()
         _uiState.update { it.copy(adminSettings = updated) }
-        showToast("অ্যাডমিন সেটিংস সেভ হয়েছে")
+        showToast(if (pinValid && cleanNewPin != old.adminPin) "Settings & custom Admin PIN saved!" else "Admin settings saved ($normalizedType)")
     }
 
     // ==================== MODALS ====================
@@ -369,8 +1017,13 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
     // ==================== ONLINE PRO REAL-TIME MATCHMAKING ====================
 
     fun startOnlineProMatchmaking() {
+        openFreeTablesLobby()
+    }
+
+    private fun startFreeAutoMatchDirect() {
         val currentFirebaseUser = runCatching { Firebase.auth.currentUser }.getOrNull()
         if (currentFirebaseUser == null) {
+            pendingOpenBetTables = false
             _uiState.update { it.copy(showGoogleSignInRequiredModal = true) }
             return
         }
@@ -381,7 +1034,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 it.copy(
                     showMatchmakingModal = true,
                     isMatchmakingLoading = false,
-                    matchmakingError = "সার্ভার কানেক্ট করা যায়নি। পুনরায় চেষ্টা করুন।"
+                    matchmakingError = "Could not connect to server. Please try again."
                 )
             }
             return
@@ -389,7 +1042,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
 
         val displayName = currentFirebaseUser.displayName?.takeIf { it.isNotBlank() }
             ?: _uiState.value.user?.name
-            ?: "প্লেয়ার"
+            ?: "Player"
         val initial = displayName.take(1)
 
         cancelAllRoomAndGameJobs()
@@ -414,7 +1067,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(
                         isMatchmakingLoading = false,
-                        matchmakingError = "সার্ভার সাড়া দিচ্ছে না। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।"
+                        matchmakingError = "Server is not responding. Check your internet connection and try again."
                     )
                 }
                 return@launch
@@ -426,7 +1079,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(
                         isMatchmakingLoading = false,
-                        matchmakingError = err.localizedMessage ?: "ম্যাচমেকিং ব্যর্থ হয়েছে। ইন্টারনেট সংযোগ পরীক্ষা করুন।"
+                        matchmakingError = err.localizedMessage ?: "Matchmaking failed. Please check your internet connection."
                     )
                 }
             }
@@ -449,7 +1102,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                     _uiState.update {
                         it.copy(
                             isMatchmakingLoading = false,
-                            matchmakingError = fsError?.localizedMessage ?: "রিয়েল-টাইম সংযোগ বিচ্ছিন্ন হয়েছে।"
+                            matchmakingError = fsError?.localizedMessage ?: "Real-time connection lost."
                         )
                     }
                 }
@@ -457,6 +1110,116 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                     if (room == null) return@collect
                     handleProRoomSnapshot(room, myUid)
                 }
+        }
+        observeRoomChat(roomId, myUid, repo)
+    }
+
+    private fun observeRoomChat(
+        roomId: String,
+        myUid: String,
+        repo: ProMatchmakingRepository
+    ) {
+        roomChatObserverJob?.cancel()
+        seenChatMessageIds.clear()
+        initialChatLoaded = false
+        _uiState.update {
+            it.copy(
+                roomChatMessages = emptyList(),
+                unreadChatCount = 0,
+                chatError = null,
+                localChatUid = myUid
+            )
+        }
+        roomChatObserverJob = viewModelScope.launch {
+            repo.observeRoomMessages(roomId)
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    _uiState.update {
+                        it.copy(chatError = fsError?.localizedMessage ?: "Chat connection lost.")
+                    }
+                }
+                .collect { messages ->
+                    val currentState = _uiState.value
+                    val isModalOpen = currentState.showRoomChatModal
+                    var newFromOthers = 0
+                    if (initialChatLoaded) {
+                        for (msg in messages) {
+                            val key = msg.id.ifBlank { "${msg.senderUid}_${msg.text}" }
+                            if (key !in seenChatMessageIds && msg.senderUid != myUid) {
+                                newFromOthers++
+                            }
+                        }
+                    } else {
+                        initialChatLoaded = true
+                    }
+                    messages.forEach { msg ->
+                        seenChatMessageIds.add(msg.id.ifBlank { "${msg.senderUid}_${msg.text}" })
+                    }
+                    if (!isModalOpen && newFromOthers > 0) {
+                        sound.playCardTap()
+                    }
+                    _uiState.update {
+                        it.copy(
+                            roomChatMessages = messages,
+                            unreadChatCount = if (isModalOpen) 0 else (it.unreadChatCount + newFromOthers).coerceAtMost(99),
+                            chatError = null,
+                            localChatUid = myUid
+                        )
+                    }
+                }
+        }
+    }
+
+    fun openRoomChatModal() {
+        val state = _uiState.value
+        if (state.gameMode != GameMode.ONLINE_PRO && state.gameMode != GameMode.ONLINE_BET) return
+        _uiState.update {
+            it.copy(
+                showRoomChatModal = true,
+                unreadChatCount = 0,
+                chatError = null
+            )
+        }
+    }
+
+    fun closeRoomChatModal() {
+        _uiState.update {
+            it.copy(
+                showRoomChatModal = false,
+                chatError = null
+            )
+        }
+    }
+
+    fun sendRoomChatMessage(rawText: String) {
+        val cleanText = rawText.trim().take(160)
+        if (cleanText.isBlank()) return
+        val state = _uiState.value
+        if (state.gameMode != GameMode.ONLINE_PRO && state.gameMode != GameMode.ONLINE_BET) return
+        val roomId = state.activeRoomId
+        val repo = matchmakingRepo
+        if (roomId.isNullOrBlank() || repo == null || !state.isFirebaseSignedIn) {
+            _uiState.update { it.copy(chatError = "Connect to an online room to send messages.") }
+            return
+        }
+        val senderName = state.user?.name?.trim()?.take(30)?.ifBlank { "Player" } ?: "Player"
+        _uiState.update { it.copy(isSendingChat = true, chatError = null) }
+        viewModelScope.launch {
+            val result = repo.sendRoomMessage(
+                roomId = roomId,
+                senderName = senderName,
+                text = cleanText
+            )
+            if (result.isSuccess) {
+                sound.playCardTap()
+                _uiState.update { it.copy(isSendingChat = false, chatError = null) }
+            } else {
+                val errMsg = result.exceptionOrNull()?.localizedMessage ?: "Failed to send message."
+                _uiState.update { it.copy(isSendingChat = false, chatError = errMsg) }
+            }
         }
     }
 
@@ -490,7 +1253,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                             list.sortedWith(compareBy({ it.suit.ordinal }, { -it.rank.value }))
                         } else list
                     }
-                    val pName = room.playerNames[uid] ?: "প্লেয়ার"
+                    val pName = room.playerNames[uid] ?: "Player"
                     val pInit = room.playerInitials[uid] ?: pName.take(1)
                     val score = (room.scores[uid] ?: 0L).toInt()
                     PlayerSeat(
@@ -506,15 +1269,18 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 }
 
                 sound.playReady()
+                val isBetRoom = room.roomType == "bet" && room.betUsdt > 0.0
                 _uiState.update {
                     it.copy(
                         screen = AppScreen.GAME,
-                        gameMode = GameMode.ONLINE_PRO,
-                        tableBetUsdt = 0.0,
+                        gameMode = if (isBetRoom) GameMode.ONLINE_BET else GameMode.ONLINE_PRO,
+                        tableBetUsdt = if (isBetRoom) room.betUsdt else 0.0,
+                        activeBetStakeReserved = 0.0,
                         activeRoomId = room.id,
                         onlineSeatToUid = seatToUid,
                         isRoomHost = (room.hostUid == myUid),
                         showMatchmakingModal = false,
+                        showBetTablesModal = false,
                         showScoreboardModal = false,
                         showScoreNote = false,
                         roundSummaryCountdownSeconds = 0,
@@ -590,12 +1356,33 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 val s = if (uid != null) (room.scores[uid] ?: seat.totalScore.toLong()).toInt() else seat.totalScore
                 seat.copy(totalScore = s)
             }
+            val isBetRoom = room.roomType == "bet" && room.betUsdt > 0.0
+            val newAdminFees = if (isBetRoom) {
+                val updatedFees = _uiState.value.adminFeeCollectedBdt + WalletLimits.ADMIN_FEE_BDT
+                storage.saveAdminFeeCollectedBdt(updatedFees)
+                updatedFees
+            } else _uiState.value.adminFeeCollectedBdt
+            val prize = if (isBetRoom && room.championUid == myUid) {
+                val payout = WalletLimits.netBetPrizeUsdt(room.betUsdt)
+                val w = _uiState.value.wallet
+                val updatedUsdt = w.usdtBalance + payout
+                val newWallet = w.copy(
+                    usdtBalance = updatedUsdt,
+                    bdtBalance = WalletLimits.usdtToBdt(updatedUsdt)
+                )
+                storage.saveWallet(newWallet)
+                _uiState.update { it.copy(wallet = newWallet) }
+                showToast("Champion! +$${formatUsdt(payout)} USDT added (৳10 admin fee deducted)")
+                payout
+            } else 0.0
             sound.playChampion()
             _uiState.update {
                 it.copy(
                     seats = syncedSeats,
                     phase = GamePhase.MATCH_OVER,
                     championSeatIndex = winnerIdx,
+                    onlinePrizeWonUsdt = prize,
+                    adminFeeCollectedBdt = newAdminFees,
                     showScoreboardModal = false,
                     activeShowdown = null
                 )
@@ -611,11 +1398,24 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
 
     fun cancelMatchmaking() {
         val roomId = _uiState.value.activeRoomId
+        val reserved = _uiState.value.activeBetStakeReserved
         val repo = matchmakingRepo
         roomObserverJob?.cancel()
         roomObserverJob = null
         activeOnlineRoundKey = null
         showdownStartedForRoundKey = null
+
+        if (reserved > 0.0) {
+            val w = _uiState.value.wallet
+            val refundedUsdt = w.usdtBalance + reserved
+            val newWallet = w.copy(
+                usdtBalance = refundedUsdt,
+                bdtBalance = WalletLimits.usdtToBdt(refundedUsdt)
+            )
+            storage.saveWallet(newWallet)
+            _uiState.update { it.copy(wallet = newWallet) }
+            showToast("Search cancelled — refunded $${formatUsdt(reserved)} USDT")
+        }
 
         _uiState.update {
             it.copy(
@@ -623,7 +1423,8 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 isMatchmakingLoading = false,
                 matchmakingError = null,
                 matchmakingRoom = null,
-                activeRoomId = null
+                activeRoomId = null,
+                activeBetStakeReserved = 0.0
             )
         }
 
@@ -634,6 +1435,317 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // ==================== OPEN TABLES LOBBY (FREE ONLINE & BETTING) ====================
+
+    fun openFreeTablesLobby() = openTablesLobby(isFree = true)
+
+    fun openBetTablesLobby() = openTablesLobby(isFree = false)
+
+    private fun openTablesLobby(isFree: Boolean) {
+        val currentFirebaseUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+        if (currentFirebaseUser == null) {
+            pendingOpenBetTables = !isFree
+            _uiState.update { it.copy(showGoogleSignInRequiredModal = true) }
+            return
+        }
+        val repo = matchmakingRepo
+        if (repo == null) {
+            showToast("Could not connect to server. Please try again.")
+            return
+        }
+        betRoomsObserverJob?.cancel()
+        _uiState.update {
+            it.copy(
+                showBetTablesModal = true,
+                isFreeTablesLobby = isFree,
+                openBetRooms = emptyList(),
+                isBetRoomsLoading = true,
+                betRoomsError = null
+            )
+        }
+        val roomType = if (isFree) "free" else "bet"
+        betRoomsObserverJob = viewModelScope.launch {
+            repo.observeWaitingRooms(roomType)
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    _uiState.update {
+                        it.copy(
+                            isBetRoomsLoading = false,
+                            betRoomsError = fsError?.localizedMessage ?: "Could not load open tables."
+                        )
+                    }
+                }
+                .collect { rooms ->
+                    _uiState.update {
+                        it.copy(
+                            openBetRooms = rooms,
+                            isBetRoomsLoading = false,
+                            betRoomsError = null
+                        )
+                    }
+                }
+        }
+    }
+
+    fun closeBetTablesModal() {
+        betRoomsObserverJob?.cancel()
+        betRoomsObserverJob = null
+        _uiState.update { it.copy(showBetTablesModal = false, betRoomsError = null) }
+    }
+
+    fun joinFreeRoom(room: ProRoom) {
+        val currentFirebaseUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        val repo = matchmakingRepo ?: return
+        val displayName = currentFirebaseUser.displayName?.takeIf { it.isNotBlank() }
+            ?: _uiState.value.user?.name
+            ?: "Player"
+        val initial = displayName.take(1)
+
+        cancelAllRoomAndGameJobs()
+        _uiState.update {
+            it.copy(
+                showBetTablesModal = false,
+                showMatchmakingModal = true,
+                isMatchmakingLoading = true,
+                matchmakingError = null,
+                matchmakingRoom = room,
+                activeRoomId = room.id,
+                activeBetStakeReserved = 0.0
+            )
+        }
+
+        viewModelScope.launch {
+            val result = withTimeoutOrNull(15_000L) {
+                repo.joinSpecificRoom(room.id, displayName, initial)
+            }
+            if (result?.getOrNull() != true) {
+                _uiState.update {
+                    it.copy(
+                        showMatchmakingModal = false,
+                        isMatchmakingLoading = false,
+                        matchmakingRoom = null,
+                        activeRoomId = null
+                    )
+                }
+                showToast("That table is already full or closed. Please pick another.")
+                openFreeTablesLobby()
+                return@launch
+            }
+            _uiState.update { it.copy(isMatchmakingLoading = false) }
+            observeProRoom(room.id, currentFirebaseUser.uid, repo)
+        }
+    }
+
+    fun createFreeTable() {
+        val currentFirebaseUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        val repo = matchmakingRepo ?: return
+        val displayName = currentFirebaseUser.displayName?.takeIf { it.isNotBlank() }
+            ?: _uiState.value.user?.name
+            ?: "Player"
+        val initial = displayName.take(1)
+
+        cancelAllRoomAndGameJobs()
+        _uiState.update {
+            it.copy(
+                showBetTablesModal = false,
+                showMatchmakingModal = true,
+                isMatchmakingLoading = true,
+                matchmakingError = null,
+                matchmakingRoom = null,
+                activeRoomId = null,
+                activeBetStakeReserved = 0.0
+            )
+        }
+
+        viewModelScope.launch {
+            val result = withTimeoutOrNull(15_000L) {
+                repo.createFreeRoom(displayName, initial)
+            }
+            val roomId = result?.getOrNull()
+            if (roomId == null) {
+                _uiState.update {
+                    it.copy(
+                        isMatchmakingLoading = false,
+                        matchmakingError = "Could not create table. Check your connection and try again."
+                    )
+                }
+                return@launch
+            }
+            _uiState.update { it.copy(activeRoomId = roomId, isMatchmakingLoading = false) }
+            observeProRoom(roomId, currentFirebaseUser.uid, repo)
+        }
+    }
+
+    fun autoMatchFreeTable() {
+        _uiState.update { it.copy(showBetTablesModal = false) }
+        startFreeAutoMatchDirect()
+    }
+
+    private fun reserveStake(stakeUsdt: Double): Boolean {
+        val balance = _uiState.value.wallet.usdtBalance
+        if (balance + 1e-9 < stakeUsdt) {
+            showToast("Insufficient USDT balance! Please deposit first.")
+            _uiState.update { it.copy(showDepositModal = true) }
+            return false
+        }
+        val updatedUsdt = (balance - stakeUsdt).coerceAtLeast(0.0)
+        val newWallet = _uiState.value.wallet.copy(
+            usdtBalance = updatedUsdt,
+            bdtBalance = WalletLimits.usdtToBdt(updatedUsdt)
+        )
+        storage.saveWallet(newWallet)
+        _uiState.update { it.copy(wallet = newWallet, activeBetStakeReserved = stakeUsdt) }
+        return true
+    }
+
+    private fun refundReservedStake() {
+        val reserved = _uiState.value.activeBetStakeReserved
+        if (reserved <= 0.0) return
+        val w = _uiState.value.wallet
+        val refundedUsdt = w.usdtBalance + reserved
+        val newWallet = w.copy(
+            usdtBalance = refundedUsdt,
+            bdtBalance = WalletLimits.usdtToBdt(refundedUsdt)
+        )
+        storage.saveWallet(newWallet)
+        _uiState.update { it.copy(wallet = newWallet, activeBetStakeReserved = 0.0) }
+    }
+
+    fun joinBetRoom(room: ProRoom) {
+        val currentFirebaseUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        val repo = matchmakingRepo ?: return
+        if (!reserveStake(room.betUsdt)) return
+
+        val displayName = currentFirebaseUser.displayName?.takeIf { it.isNotBlank() }
+            ?: _uiState.value.user?.name
+            ?: "Player"
+        val initial = displayName.take(1)
+
+        cancelAllRoomAndGameJobs()
+        _uiState.update {
+            it.copy(
+                showBetTablesModal = false,
+                showMatchmakingModal = true,
+                isMatchmakingLoading = true,
+                matchmakingError = null,
+                matchmakingRoom = room,
+                activeRoomId = room.id
+            )
+        }
+
+        viewModelScope.launch {
+            val result = withTimeoutOrNull(15_000L) {
+                repo.joinSpecificRoom(room.id, displayName, initial)
+            }
+            val joined = result?.getOrNull() == true
+            if (!joined) {
+                refundReservedStake()
+                _uiState.update {
+                    it.copy(
+                        showMatchmakingModal = false,
+                        isMatchmakingLoading = false,
+                        matchmakingRoom = null,
+                        activeRoomId = null
+                    )
+                }
+                showToast("That table is already full or closed. Please pick another.")
+                openBetTablesLobby()
+                return@launch
+            }
+            _uiState.update { it.copy(isMatchmakingLoading = false) }
+            observeProRoom(room.id, currentFirebaseUser.uid, repo)
+        }
+    }
+
+    fun createBetTable(stakeUsdt: Double) {
+        val currentFirebaseUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        val repo = matchmakingRepo ?: return
+        if (!reserveStake(stakeUsdt)) return
+
+        val displayName = currentFirebaseUser.displayName?.takeIf { it.isNotBlank() }
+            ?: _uiState.value.user?.name
+            ?: "Player"
+        val initial = displayName.take(1)
+
+        cancelAllRoomAndGameJobs()
+        _uiState.update {
+            it.copy(
+                selectedBetUsdt = stakeUsdt,
+                showBetTablesModal = false,
+                showMatchmakingModal = true,
+                isMatchmakingLoading = true,
+                matchmakingError = null,
+                matchmakingRoom = null,
+                activeRoomId = null
+            )
+        }
+
+        viewModelScope.launch {
+            val result = withTimeoutOrNull(15_000L) {
+                repo.createBetRoom(displayName, initial, stakeUsdt)
+            }
+            val roomId = result?.getOrNull()
+            if (roomId == null) {
+                refundReservedStake()
+                _uiState.update {
+                    it.copy(
+                        isMatchmakingLoading = false,
+                        matchmakingError = "Could not create table. Check your connection and try again."
+                    )
+                }
+                return@launch
+            }
+            _uiState.update { it.copy(activeRoomId = roomId, isMatchmakingLoading = false) }
+            observeProRoom(roomId, currentFirebaseUser.uid, repo)
+        }
+    }
+
+    fun autoMatchBetTable(stakeUsdt: Double) {
+        val currentFirebaseUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        val repo = matchmakingRepo ?: return
+        if (!reserveStake(stakeUsdt)) return
+
+        val displayName = currentFirebaseUser.displayName?.takeIf { it.isNotBlank() }
+            ?: _uiState.value.user?.name
+            ?: "Player"
+        val initial = displayName.take(1)
+
+        cancelAllRoomAndGameJobs()
+        _uiState.update {
+            it.copy(
+                selectedBetUsdt = stakeUsdt,
+                showBetTablesModal = false,
+                showMatchmakingModal = true,
+                isMatchmakingLoading = true,
+                matchmakingError = null,
+                matchmakingRoom = null,
+                activeRoomId = null
+            )
+        }
+
+        viewModelScope.launch {
+            val result = withTimeoutOrNull(15_000L) {
+                repo.findOrCreateBetRoom(displayName, initial, stakeUsdt)
+            }
+            val roomId = result?.getOrNull()
+            if (roomId == null) {
+                refundReservedStake()
+                _uiState.update {
+                    it.copy(
+                        isMatchmakingLoading = false,
+                        matchmakingError = "Could not match right now. Check your connection and try again."
+                    )
+                }
+                return@launch
+            }
+            _uiState.update { it.copy(activeRoomId = roomId, isMatchmakingLoading = false) }
+            observeProRoom(roomId, currentFirebaseUser.uid, repo)
+        }
+    }
+
     // ==================== GAME FLOW (FREE / ONLINE PRO / ONLINE BET) ====================
 
     fun startFreeGame() {
@@ -641,28 +1753,17 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun startOnlineGame() {
-        val bet = _uiState.value.selectedBetUsdt
-        val balance = _uiState.value.wallet.usdtBalance
-        if (balance < bet) {
-            showToast("পর্যাপ্ত USDT ব্যালেন্স নেই! অনুগ্রহ করে ডিপোজিট করুন।")
-            _uiState.update { it.copy(showDepositModal = true) }
-            return
-        }
-        val newWallet = _uiState.value.wallet.copy(usdtBalance = (balance - bet).coerceAtLeast(0.0))
-        storage.saveWallet(newWallet)
-        _uiState.update { it.copy(wallet = newWallet) }
-        showToast("টেবিলে যোগ দেওয়া হয়েছে: -$${formatUsdt(bet)} USDT")
-        startLocalMatch(GameMode.ONLINE_BET, bet)
+        openBetTablesLobby()
     }
 
     private fun startLocalMatch(mode: GameMode, betUsdt: Double) {
         cancelAllRoomAndGameJobs()
-        val humanName = _uiState.value.user?.name ?: "আপনি"
+        val humanName = _uiState.value.user?.name ?: "You"
         val initialSeats = listOf(
             PlayerSeat(index = 0, name = humanName, isHuman = true, avatarInitial = humanName.take(1)),
-            PlayerSeat(index = 1, name = "সাফি", isHuman = false, avatarInitial = "সা"),
-            PlayerSeat(index = 2, name = "নিশা", isHuman = false, avatarInitial = "নি"),
-            PlayerSeat(index = 3, name = "রাকিব", isHuman = false, avatarInitial = "রা")
+            PlayerSeat(index = 1, name = "Safi", isHuman = false, avatarInitial = "S"),
+            PlayerSeat(index = 2, name = "Nisha", isHuman = false, avatarInitial = "N"),
+            PlayerSeat(index = 3, name = "Rakib", isHuman = false, avatarInitial = "R")
         )
         val hands = HazariEngine.dealHands()
         val dealtSeats = initialSeats.mapIndexed { idx, seat ->
@@ -708,13 +1809,18 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         scheduleBotsReady()
     }
 
+    private fun isSyncedOnlineRoom(state: HazariUiState): Boolean =
+        (state.gameMode == GameMode.ONLINE_PRO || state.gameMode == GameMode.ONLINE_BET) &&
+            state.activeRoomId != null
+
     fun startNextRound() {
         roundAutoAdvanceJob?.cancel()
         roundAutoAdvanceJob = null
         val state = _uiState.value
-        if (state.gameMode == GameMode.ONLINE_PRO && state.activeRoomId != null) {
+        if (isSyncedOnlineRoom(state)) {
+            val roomId = state.activeRoomId ?: return
             if (!state.isRoomHost) {
-                showToast("হোস্ট পরবর্তী রাউন্ড শুরু করছে, অনুগ্রহ করে অপেক্ষা করুন...")
+                showToast("Host is starting the next round, please wait...")
                 return
             }
             val repo = matchmakingRepo ?: return
@@ -725,12 +1831,12 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { it.copy(roundSummaryCountdownSeconds = 0, showScoreboardModal = false) }
             viewModelScope.launch {
                 val res = repo.advanceToNextRound(
-                    roomId = state.activeRoomId,
+                    roomId = roomId,
                     nextRoundNumber = (state.roundNumber + 1).toLong(),
                     updatedScores = updatedScores
                 )
                 res.onFailure {
-                    showToast("পরবর্তী রাউন্ড শুরু করা যায়নি, আবার চেষ্টা করুন।")
+                    showToast("Could not start the next round, please try again.")
                 }
             }
             return
@@ -763,7 +1869,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
             roundAutoAdvanceJob = null
             val current = _uiState.value
             if (current.phase == GamePhase.ROUND_SUMMARY && current.screen == AppScreen.GAME) {
-                if (current.gameMode == GameMode.ONLINE_PRO && !current.isRoomHost) {
+                if (isSyncedOnlineRoom(current) && !current.isRoomHost) {
                     _uiState.update {
                         it.copy(
                             showScoreboardModal = false,
@@ -786,14 +1892,20 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         if (mode == GameMode.ONLINE_BET) {
+            if (_uiState.value.activeRoomId != null) {
+                openBetTablesLobby()
+                return
+            }
             val bet = _uiState.value.tableBetUsdt
             if (_uiState.value.wallet.usdtBalance < bet) {
                 leaveGame()
-                showToast("রিম্যাচের জন্য পর্যাপ্ত USDT নেই")
+                showToast("Insufficient USDT balance for a rematch")
                 return
             }
+            val updatedUsdt = (_uiState.value.wallet.usdtBalance - bet).coerceAtLeast(0.0)
             val newWallet = _uiState.value.wallet.copy(
-                usdtBalance = (_uiState.value.wallet.usdtBalance - bet).coerceAtLeast(0.0)
+                usdtBalance = updatedUsdt,
+                bdtBalance = WalletLimits.usdtToBdt(updatedUsdt)
             )
             storage.saveWallet(newWallet)
             _uiState.update { it.copy(wallet = newWallet) }
@@ -954,14 +2066,15 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 orderWarnings = HazariEngine.getOrderWarnings(arranged)
             )
         }
-        showToast("কালার অনুযায়ী সাজানো হয়েছে!")
+        showToast("Sorted by suit!")
     }
 
     fun onPlayerReady(autoTriggered: Boolean = false) {
         val state = _uiState.value
         if (state.phase != GamePhase.ARRANGING) return
 
-        if (state.gameMode == GameMode.ONLINE_PRO && state.activeRoomId != null) {
+        if (isSyncedOnlineRoom(state)) {
+            val roomId = state.activeRoomId ?: return
             if (state.waitingForOnlineReady) return
             val human = state.humanSeat ?: return
             val orderedCards = HazariEngine.sortContiguousGroupsByStrength(human.cards)
@@ -979,10 +2092,10 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
             }
             val repo = matchmakingRepo ?: return
             viewModelScope.launch {
-                val res = repo.submitReadyHand(state.activeRoomId, orderedIds)
+                val res = repo.submitReadyHand(roomId, orderedIds)
                 res.onFailure {
                     _uiState.update { it.copy(waitingForOnlineReady = false) }
-                    showToast("রেডি সাবমিট ব্যর্থ হয়েছে, আবার চেষ্টা করুন।")
+                    showToast("Failed to submit ready hand, please try again.")
                 }
             }
             return
@@ -1055,24 +2168,24 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
 
             val leader = workingSeats.maxBy { it.totalScore }
             if (leader.totalScore >= 1000) {
-                // Host locks Online Pro match as finished in Firestore
-                if (currentState.gameMode == GameMode.ONLINE_PRO &&
-                    currentState.isRoomHost &&
-                    currentState.activeRoomId != null
-                ) {
-                    val champUid = currentState.onlineSeatToUid[leader.index] ?: ""
-                    val finalScores = currentState.onlineSeatToUid.entries.associate { (sIdx, uid) ->
-                        uid to (workingSeats.firstOrNull { it.index == sIdx }?.totalScore ?: 0).toLong()
-                    }
-                    matchmakingRepo?.finishMatch(currentState.activeRoomId, champUid, finalScores)
-                }
+                val isBetMatch = currentState.gameMode == GameMode.ONLINE_BET && currentState.tableBetUsdt > 0.0
+                val newAdminFees = if (isBetMatch) {
+                    val updatedFees = currentState.adminFeeCollectedBdt + WalletLimits.ADMIN_FEE_BDT
+                    storage.saveAdminFeeCollectedBdt(updatedFees)
+                    updatedFees
+                } else currentState.adminFeeCollectedBdt
 
-                val prize = if (leader.isHuman && currentState.gameMode == GameMode.ONLINE_BET) {
-                    val payout = currentState.tableBetUsdt * 4.0
+                val prize = if (leader.isHuman && isBetMatch) {
+                    val payout = WalletLimits.netBetPrizeUsdt(currentState.tableBetUsdt)
                     val w = currentState.wallet
-                    val newWallet = w.copy(usdtBalance = w.usdtBalance + payout)
+                    val updatedUsdt = w.usdtBalance + payout
+                    val newWallet = w.copy(
+                        usdtBalance = updatedUsdt,
+                        bdtBalance = WalletLimits.usdtToBdt(updatedUsdt)
+                    )
                     storage.saveWallet(newWallet)
                     _uiState.update { it.copy(wallet = newWallet) }
+                    showToast("Champion! +$${formatUsdt(payout)} USDT added (৳10 admin fee deducted)")
                     payout
                 } else 0.0
 
@@ -1084,8 +2197,19 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                         flyingToWinner = false,
                         roundHistory = updatedHistory,
                         championSeatIndex = leader.index,
-                        onlinePrizeWonUsdt = prize
+                        onlinePrizeWonUsdt = prize,
+                        adminFeeCollectedBdt = newAdminFees
                     )
+                }
+
+                // Host locks synced online match (Free Online or Betting) as finished in Firestore
+                if (isSyncedOnlineRoom(currentState) && currentState.isRoomHost) {
+                    val roomId = currentState.activeRoomId ?: return@launch
+                    val champUid = currentState.onlineSeatToUid[leader.index] ?: ""
+                    val finalScores = currentState.onlineSeatToUid.entries.associate { (sIdx, uid) ->
+                        uid to (workingSeats.firstOrNull { it.index == sIdx }?.totalScore ?: 0).toLong()
+                    }
+                    matchmakingRepo?.finishMatch(roomId, champUid, finalScores)
                 }
             } else {
                 _uiState.update {
@@ -1117,7 +2241,12 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 matchmakingRoom = null,
                 waitingForOnlineReady = false,
                 activeShowdown = null,
-                championSeatIndex = null
+                championSeatIndex = null,
+                showRoomChatModal = false,
+                roomChatMessages = emptyList(),
+                unreadChatCount = 0,
+                isSendingChat = false,
+                chatError = null
             )
         }
     }
@@ -1145,6 +2274,12 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         cancelGameJobs()
         roomObserverJob?.cancel()
         roomObserverJob = null
+        roomChatObserverJob?.cancel()
+        roomChatObserverJob = null
+        seenChatMessageIds.clear()
+        initialChatLoaded = false
+        betRoomsObserverJob?.cancel()
+        betRoomsObserverJob = null
         activeOnlineRoundKey = null
         showdownStartedForRoundKey = null
     }
@@ -1152,6 +2287,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
     override fun onCleared() {
         super.onCleared()
         cancelAllRoomAndGameJobs()
+        cancelLobbyNoticeObserver()
         toastJob?.cancel()
         sound.release()
     }

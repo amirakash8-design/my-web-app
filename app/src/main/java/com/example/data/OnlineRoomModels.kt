@@ -24,8 +24,20 @@ data class ProRoom(
     val arrangedHands: Map<String, List<String>> = emptyMap(),
     val scores: Map<String, Long> = emptyMap(),
     val championUid: String? = null,
+    val roomType: String = "free", // "free" or "bet"
+    val betUsdt: Double = 0.0,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class RoomChatMessage(
+    @DocumentId val id: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
 )
 
 /**

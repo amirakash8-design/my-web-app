@@ -1,10 +1,10 @@
 package com.example.game
 
 enum class Suit(val symbol: String, val isRed: Boolean, val bnName: String) {
-    SPADES("♠", false, "ইস্কাপন"),
-    HEARTS("♥", true, "হরতন"),
-    DIAMONDS("♦", true, "রুইতন"),
-    CLUBS("♣", false, "চিড়িতন")
+    SPADES("♠", false, "Spades"),
+    HEARTS("♥", true, "Hearts"),
+    DIAMONDS("♦", true, "Diamonds"),
+    CLUBS("♣", false, "Clubs")
 }
 
 enum class Rank(val value: Int, val label: String, val points: Int) {
@@ -33,12 +33,12 @@ data class PlayingCard(
 }
 
 enum class HandType(val priority: Int, val bnLabel: String, val enLabel: String) {
-    TROY(6, "ত্রয়ী", "Troy"),
-    COLOR_RUN(5, "কালার রান", "Color Run"),
-    RUN(4, "রান", "Run"),
-    COLOR(3, "কালার", "Color"),
-    PAIR(2, "পেয়ার", "Pair"),
-    INDI(1, "ইন্ডি", "Indi")
+    TROY(6, "Troy", "Troy"),
+    COLOR_RUN(5, "Color Run", "Color Run"),
+    RUN(4, "Run", "Run"),
+    COLOR(3, "Color", "Color"),
+    PAIR(2, "Pair", "Pair"),
+    INDI(1, "Indi", "Indi")
 }
 
 data class EvaluatedHand(

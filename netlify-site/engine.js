@@ -1,12 +1,12 @@
-/* Hazari Pro (হাজারী - ১০০০ প্রো) — Pure JS port of HazariEngine.kt */
+/* Hazari Pro — Pure JS port of HazariEngine.kt */
 (function (global) {
   'use strict';
 
   const SUITS = [
-    { id: 'SPADES', symbol: '♠', bn: 'ইস্কাপন', red: false, order: 0 },
-    { id: 'HEARTS', symbol: '♥', bn: 'হরতন', red: true, order: 1 },
-    { id: 'CLUBS', symbol: '♣', bn: 'চিরিতন', red: false, order: 2 },
-    { id: 'DIAMONDS', symbol: '♦', bn: 'রুইতন', red: true, order: 3 },
+    { id: 'SPADES', symbol: '♠', bn: 'Spades', red: false, order: 0 },
+    { id: 'HEARTS', symbol: '♥', bn: 'Hearts', red: true, order: 1 },
+    { id: 'CLUBS', symbol: '♣', bn: 'Clubs', red: false, order: 2 },
+    { id: 'DIAMONDS', symbol: '♦', bn: 'Diamonds', red: true, order: 3 },
   ];
 
   const RANKS = [
@@ -26,12 +26,12 @@
   ];
 
   const HAND_TYPES = {
-    INDI: { name: 'INDI', priority: 1, bn: 'ইন্ডি' },
-    PAIR: { name: 'PAIR', priority: 2, bn: 'পেয়ার' },
-    COLOR: { name: 'COLOR', priority: 3, bn: 'কালার' },
-    RUN: { name: 'RUN', priority: 4, bn: 'রান' },
-    COLOR_RUN: { name: 'COLOR_RUN', priority: 5, bn: 'কালার রান' },
-    TROY: { name: 'TROY', priority: 6, bn: 'ত্রয়ী' },
+    INDI: { name: 'INDI', priority: 1, bn: 'Indi' },
+    PAIR: { name: 'PAIR', priority: 2, bn: 'Pair' },
+    COLOR: { name: 'COLOR', priority: 3, bn: 'Color' },
+    RUN: { name: 'RUN', priority: 4, bn: 'Run' },
+    COLOR_RUN: { name: 'COLOR_RUN', priority: 5, bn: 'Color Run' },
+    TROY: { name: 'TROY', priority: 6, bn: 'Troy' },
   };
 
   const GROUP_RANGES = [
@@ -42,8 +42,7 @@
   ];
 
   function toBengaliDigits(value) {
-    const map = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
-    return String(value).replace(/\d/g, (d) => map[Number(d)]);
+    return String(value);
   }
 
   function createShuffledDeck() {
@@ -96,8 +95,8 @@
   function getRunScore(desc) {
     if (desc.length !== 3) return null;
     const [a, b, c] = desc;
-    if (a === 14 && b === 13 && c === 12) return 15; // A-K-Q highest
-    if (a === 14 && b === 3 && c === 2) return 14;   // A-2-3 2nd highest
+    if (a === 14 && b === 13 && c === 12) return 14; // A-K-Q highest
+    if (a === 14 && b === 3 && c === 2) return 3;    // A-2-3 lowest (below 2-3-4)
     if (a - b === 1 && b - c === 1) return a;
     return null;
   }

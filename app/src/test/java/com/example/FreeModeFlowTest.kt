@@ -48,6 +48,8 @@ class FreeModeFlowTest {
         composeRule.onNodeWithTag("game_back_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("lobby_tab_betting").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("start_online_game_button").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("hand_card_0").assertIsDisplayed()
@@ -56,6 +58,13 @@ class FreeModeFlowTest {
         composeRule.onNodeWithTag("game_back_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("lobby_tab_account").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("account_name_input").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("account_country_button").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("lobby_tab_free").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("start_online_pro_button").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("online_google_signin_button").assertIsDisplayed()

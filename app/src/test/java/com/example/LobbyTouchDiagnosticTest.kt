@@ -33,7 +33,7 @@ class LobbyTouchDiagnosticTest {
         // 0. Rules modal opens and closes cleanly
         composeRule.onNodeWithTag("lobby_rules_button").performTouchInput { click() }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("বুঝেছি!").assertIsDisplayed().performTouchInput { click() }
+        composeRule.onNodeWithText("Got it!").assertIsDisplayed().performTouchInput { click() }
         composeRule.waitForIdle()
 
         // 1. Free mode button works directly
@@ -49,7 +49,9 @@ class LobbyTouchDiagnosticTest {
         composeRule.onNodeWithTag("game_back_button").performTouchInput { click() }
         composeRule.waitForIdle()
 
-        // 2. Bet pill + Online Baji mode
+        // 2. Betting tab -> Bet pill + Online Betting mode
+        composeRule.onNodeWithTag("lobby_tab_betting").assertIsDisplayed().performTouchInput { click() }
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("bet_option_1").performScrollTo().performTouchInput { click() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("start_online_game_button").performScrollTo().performTouchInput { click() }

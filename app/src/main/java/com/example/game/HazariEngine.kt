@@ -59,7 +59,7 @@ object HazariEngine {
             return EvaluatedHand(HandType.TROY, listOf(sortedVals[0]), totalPoints)
         }
 
-        // Check Run (Straight): A-K-Q highest (15), A-2-3 second highest (14), then K-Q-J (13)..4-3-2 (4)
+        // Check Run (Straight): A-K-Q highest (14), K-Q-J (13)..4-3-2 (4), A-2-3 lowest (3)
         val runScore = getRunScore(sortedVals)
         if (runScore != null) {
             return if (isSameSuit) {
@@ -106,17 +106,17 @@ object HazariEngine {
 
     /**
      * Returns sequence rank for descending 3 distinct card values, or null if not sequential.
-     * In Hazari: A-K-Q = 15 (highest), A-2-3 = 14 (2nd highest), K-Q-J = 13, ..., 4-3-2 = 4.
+     * A-K-Q = 14 (highest), K-Q-J = 13, ..., 4-3-2 = 4, A-2-3 = 3 (lowest).
      */
     private fun getRunScore(desc: List<Int>): Int? {
         if (desc.size != 3) return null
         val a = desc[0]
         val b = desc[1]
         val c = desc[2]
-        // A-K-Q
-        if (a == 14 && b == 13 && c == 12) return 15
-        // A-2-3
-        if (a == 14 && b == 3 && c == 2) return 14
+        // A-K-Q (highest)
+        if (a == 14 && b == 13 && c == 12) return 14
+        // A-2-3 (lowest, below 2-3-4)
+        if (a == 14 && b == 3 && c == 2) return 3
         // Normal consecutive sequence
         if (a - b == 1 && b - c == 1) return a
         return null
@@ -424,19 +424,7 @@ object HazariEngine {
     }
 
     /**
-     * Format integer digits in crisp Bengali numerals (০১২৩৪৫৬৭৮৯)
+     * Format integer digits in standard English numerals (0-9)
      */
-    fun toBengaliDigits(value: Int): String {
-        val map = charArrayOf('০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯')
-        val str = value.toString()
-        val sb = StringBuilder(str.length)
-        for (ch in str) {
-            if (ch in '0'..'9') {
-                sb.append(map[ch - '0'])
-            } else {
-                sb.append(ch)
-            }
-        }
-        return sb.toString()
-    }
+    fun toBengaliDigits(value: Int): String = value.toString()
 }

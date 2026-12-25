@@ -40,6 +40,8 @@ service cloud.firestore {
              data.arrangedHands is map && data.arrangedHands.size() <= 4 &&
              data.scores is map && data.scores.size() <= 4 &&
              (!('championUid' in data) || data.championUid == null || (data.championUid is string && data.championUid.size() <= 128)) &&
+             (!('roomType' in data) || data.roomType in ['free', 'bet']) &&
+             (!('betUsdt' in data) || (data.betUsdt is number && data.betUsdt >= 0 && data.betUsdt <= 10)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -117,7 +119,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'hostUid', 'status', 'playerUids', 'playerNames', 'playerInitials',
                          'roundNumber', 'dealtDeck', 'readyUids', 'arrangedHands', 'scores',
-                         'championUid', 'createdAt', 'updatedAt'
+                         'championUid', 'roomType', 'betUsdt', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().hostUid == request.auth.uid &&
                        incoming().status == 'waiting' &&
@@ -148,6 +150,56 @@ service cloud.firestore {
                        existing().status == 'waiting' &&
                        (existing().hostUid == request.auth.uid || existing().playerUids.size() == 1) &&
                        request.auth.uid in existing().playerUids;
+
+      // ==================== IN-GAME ROOM CHAT ====================
+      match /messages/{messageId} {
+        function isRoomMember() {
+          return exists(/databases/$(database)/documents/pro_rooms/$(roomId)) &&
+                 request.auth.uid in get(/databases/$(database)/documents/pro_rooms/$(roomId)).data.playerUids;
+        }
+
+        allow get, list: if isSignedIn() && isValidId(roomId) && isRoomMember();
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(messageId) &&
+                         isRoomMember() &&
+                         incoming().keys().hasAll(['senderUid', 'senderName', 'text', 'createdAt']) &&
+                         incoming().keys().hasOnly(['senderUid', 'senderName', 'text', 'createdAt']) &&
+                         incoming().senderUid == request.auth.uid &&
+                         incoming().senderName is string &&
+                         incoming().senderName.size() >= 1 &&
+                         incoming().senderName.size() <= 30 &&
+                         incoming().text is string &&
+                         incoming().text.size() >= 1 &&
+                         incoming().text.size() <= 160 &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // ==================== ADMIN LOBBY NOTICE ====================
+    function isVerifiedAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email == 'amirakash8@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    match /app_config/{docId} {
+      allow get: if isSignedIn() && docId == 'lobby_notice';
+      allow list: if false;
+      allow create, update: if isVerifiedAdmin() &&
+                               docId == 'lobby_notice' &&
+                               incoming().keys().hasAll(['text', 'updatedAt', 'updatedBy']) &&
+                               incoming().keys().hasOnly(['text', 'updatedAt', 'updatedBy']) &&
+                               incoming().text is string &&
+                               incoming().text.size() <= 200 &&
+                               incoming().updatedBy == request.auth.uid &&
+                               incoming().updatedAt is timestamp &&
+                               incoming().updatedAt <= request.time;
+      allow delete: if false;
     }
   }
 }

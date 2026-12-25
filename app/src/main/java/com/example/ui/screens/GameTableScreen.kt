@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -132,7 +133,8 @@ fun GameTableScreen(
     onToggleSound: () -> Unit,
     onOpenRules: () -> Unit,
     onToggleScoreNote: () -> Unit = {},
-    onDismissScoreNote: () -> Unit = {}
+    onDismissScoreNote: () -> Unit = {},
+    onOpenChat: () -> Unit = {}
 ) {
     BackHandler { onBackToLobby() }
 
@@ -156,7 +158,7 @@ fun GameTableScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 0.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -166,7 +168,7 @@ fun GameTableScreen(
                 ) {
                     HudCircleIconButton(
                         icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "লবিতে ফিরুন",
+                        contentDescription = "Back to Lobby",
                         onClick = onBackToLobby,
                         testTag = "game_back_button"
                     )
@@ -180,7 +182,7 @@ fun GameTableScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "রাউন্ড ${HazariEngine.toBengaliDigits(state.roundNumber)}",
+                                text = "Round ${HazariEngine.toBengaliDigits(state.roundNumber)}",
                                 color = GoldLight,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
@@ -188,9 +190,9 @@ fun GameTableScreen(
                             )
                             Text(
                                 text = when (state.gameMode) {
-                                    GameMode.FREE -> "ফ্রি • টার্গেট ১০০০"
-                                    GameMode.ONLINE_PRO -> "অনলাইন প্রো • ১০০০"
-                                    GameMode.ONLINE_BET -> "বাজি পট: $${formatUsdt(state.tableBetUsdt * 4.0)}"
+                                    GameMode.FREE -> "Free • Target 1000"
+                                    GameMode.ONLINE_PRO -> "Online Pro • 1000"
+                                    GameMode.ONLINE_BET -> "Win: $${formatUsdt(com.example.data.WalletLimits.netBetPrizeUsdt(state.tableBetUsdt))} (৳10 fee)"
                                 },
                                 color = EmeraldSoftText,
                                 fontSize = 9.sp,
@@ -201,23 +203,34 @@ fun GameTableScreen(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (state.gameMode == GameMode.ONLINE_PRO || state.gameMode == GameMode.ONLINE_BET) {
+                        HudCircleIconButton(
+                            icon = Icons.AutoMirrored.Filled.Chat,
+                            contentDescription = "Table Chat",
+                            onClick = onOpenChat,
+                            tint = GoldLight,
+                            borderColor = GoldMain.copy(alpha = 0.65f),
+                            badgeCount = state.unreadChatCount,
+                            testTag = "game_chat_button"
+                        )
+                    }
                     HudCircleIconButton(
                         icon = Icons.Filled.Leaderboard,
-                        contentDescription = "স্কোরবোর্ড",
+                        contentDescription = "Scoreboard",
                         onClick = onOpenScoreboard,
                         tint = GoldLight,
                         testTag = "game_scoreboard_button"
                     )
                     HudCircleIconButton(
                         icon = if (state.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = "সাউন্ড",
+                        contentDescription = "Sound",
                         onClick = onToggleSound,
                         tint = TextWhite,
                         testTag = "game_sound_button"
                     )
                     HudCircleIconButton(
                         icon = Icons.Filled.HelpOutline,
-                        contentDescription = "নিয়মাবলি",
+                        contentDescription = "Rules",
                         onClick = onOpenRules,
                         tint = EmeraldSoftText,
                         testTag = "game_rules_button"
@@ -226,70 +239,119 @@ fun GameTableScreen(
             }
 
             // ==================== OVAL EMERALD TABLE ====================
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center
             ) {
+                val isCompactHeight = maxHeight < 260.dp
+                val isUltraCompact = maxHeight < 175.dp
+
                 OvalEmeraldTableCanvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 6.dp, vertical = 14.dp)
+                        .padding(
+                            horizontal = 6.dp,
+                            vertical = if (isCompactHeight) 10.dp else 14.dp
+                        )
                 )
 
-                // Top Opponent (Seat 2)
-                seatTop?.let { seat ->
-                    OpponentSeatBadge(
-                        seat = seat,
-                        isWinner = state.activeShowdown?.winnerSeatIndex == seat.index,
-                        showCardsBack = state.phase == GamePhase.ARRANGING,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 0.dp)
-                    )
-                }
+                // Structured non-overlapping table layout: Top Player & cards always elevated and clear
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (state.phase == GamePhase.ARRANGING) {
+                        // Top Opponent (Seat 2) — elevated & compact so name is always clear above the timer
+                        seatTop?.let { seat ->
+                            TopOpponentSeatBadge(
+                                seat = seat,
+                                isWinner = state.activeShowdown?.winnerSeatIndex == seat.index,
+                                showCardsBack = true,
+                                modifier = Modifier
+                                    .padding(top = 0.dp)
+                                    .zIndex(6f)
+                                    .testTag("seat_badge_top")
+                            )
+                        }
 
-                // Left Opponent (Seat 1)
-                seatLeft?.let { seat ->
-                    OpponentSeatBadge(
-                        seat = seat,
-                        isWinner = state.activeShowdown?.winnerSeatIndex == seat.index,
-                        showCardsBack = state.phase == GamePhase.ARRANGING,
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = 0.dp)
-                    )
-                }
+                        // Middle row: Left Opponent | 2-min Center Timer | Right Opponent
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            seatLeft?.let { seat ->
+                                OpponentSeatBadge(
+                                    seat = seat,
+                                    isWinner = state.activeShowdown?.winnerSeatIndex == seat.index,
+                                    showCardsBack = !isUltraCompact,
+                                    compact = isCompactHeight,
+                                    modifier = Modifier
+                                        .padding(start = 0.dp)
+                                        .testTag("seat_badge_left")
+                                )
+                            } ?: Spacer(Modifier.width(1.dp))
 
-                // Right Opponent (Seat 3)
-                seatRight?.let { seat ->
-                    OpponentSeatBadge(
-                        seat = seat,
-                        isWinner = state.activeShowdown?.winnerSeatIndex == seat.index,
-                        showCardsBack = state.phase == GamePhase.ARRANGING,
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(end = 0.dp)
-                    )
-                }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ArrangingCenterTimer(
+                                    secondsLeft = state.timeRemainingSeconds,
+                                    readyCount = state.seats.count { it.isReady },
+                                    waitingForOthers = state.waitingForOnlineReady,
+                                    compact = isCompactHeight,
+                                    modifier = Modifier.testTag("arranging_timer")
+                                )
+                            }
 
-                // CENTER ARENA: Arranging Timer OR 4-Seat Showdown Cards
-                if (state.phase == GamePhase.ARRANGING) {
-                    ArrangingCenterTimer(
-                        secondsLeft = state.timeRemainingSeconds,
-                        readyCount = state.seats.count { it.isReady },
-                        waitingForOthers = state.waitingForOnlineReady,
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                } else if (state.activeShowdown != null) {
-                    ShowdownTableArena(
-                        showdown = state.activeShowdown,
-                        seats = state.seats,
-                        flyingToWinner = state.flyingToWinner,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                            seatRight?.let { seat ->
+                                OpponentSeatBadge(
+                                    seat = seat,
+                                    isWinner = state.activeShowdown?.winnerSeatIndex == seat.index,
+                                    showCardsBack = !isUltraCompact,
+                                    compact = isCompactHeight,
+                                    modifier = Modifier
+                                        .padding(end = 0.dp)
+                                        .testTag("seat_badge_right")
+                                )
+                            } ?: Spacer(Modifier.width(1.dp))
+                        }
+                    } else if (state.activeShowdown != null) {
+                        ShowdownTableArena(
+                            showdown = state.activeShowdown,
+                            seats = state.seats,
+                            seatTop = seatTop,
+                            seatLeft = seatLeft,
+                            seatRight = seatRight,
+                            flyingToWinner = state.flyingToWinner,
+                            compactHeight = isCompactHeight,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        )
+                    } else {
+                        seatTop?.let { seat ->
+                            TopOpponentSeatBadge(
+                                seat = seat,
+                                isWinner = false,
+                                showCardsBack = false,
+                                modifier = Modifier
+                                    .padding(top = 0.dp)
+                                    .zIndex(6f)
+                                    .testTag("seat_badge_top")
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
 
                 // CORNER MINI SQUARE NOTE BUTTON (Top-Right of table)
@@ -320,12 +382,12 @@ fun GameTableScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Description,
-                                contentDescription = "সকলের ফলাফল নোট",
+                                contentDescription = "Score Note",
                                 tint = if (state.showScoreNote) GoldTextDark else GoldLight,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "নোট",
+                                text = "Note",
                                 color = if (state.showScoreNote) GoldTextDark else GoldLight,
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Bold,
@@ -357,6 +419,7 @@ fun GameTableScreen(
 
             // ==================== BOTTOM HUMAN HAND AREA ====================
             if (human != null) {
+                val isShowdownActive = state.phase == GamePhase.SHOWDOWN && state.activeShowdown != null
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -365,57 +428,116 @@ fun GameTableScreen(
                                 listOf(Color.Transparent, Color(0xCC060C11), Color(0xF0060C11))
                             )
                         )
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .padding(
+                            horizontal = 6.dp,
+                            vertical = if (isShowdownActive) 2.dp else 4.dp
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Action Strip: Player info | Auto-Sort | READY pill
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 640.dp)
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Human Name & Score
+                    if (isShowdownActive) {
+                        // Sleek 1-line player strip during showdown so the table & top player's cards get maximum space
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 680.dp)
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(GoldLight, GoldMain)))
-                                    .border(1.5.dp, Color.White, CircleShape),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    human.avatarInitial,
-                                    color = GoldTextDark,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                            }
-                            Column {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(Brush.linearGradient(listOf(GoldLight, GoldMain)))
+                                        .border(1.dp, Color.White, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        human.avatarInitial,
+                                        color = GoldTextDark,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 9.sp,
+                                        lineHeight = 10.sp
+                                    )
+                                }
                                 Text(
                                     text = human.name,
                                     color = TextWhite,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
+                                    fontSize = 11.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    lineHeight = 15.sp
-                                )
-                                Text(
-                                    text = "${HazariEngine.toBengaliDigits(human.totalScore)} / ১০০০",
-                                    color = GoldLight,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
                                     lineHeight = 13.sp
                                 )
+                                Text(
+                                    text = "• ${HazariEngine.toBengaliDigits(human.totalScore)} / 1000",
+                                    color = GoldLight,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp
+                                )
                             }
+                            Text(
+                                text = "Showdown • Group ${HazariEngine.toBengaliDigits((state.showdownStep).coerceIn(0, 3) + 1)}/4",
+                                color = EmeraldSoftText,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp
+                            )
                         }
+                    } else {
+                        // Action Strip: Player info | Auto-Sort | READY pill
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 640.dp)
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Human Name & Score
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Brush.linearGradient(listOf(GoldLight, GoldMain)))
+                                        .border(1.5.dp, Color.White, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        human.avatarInitial,
+                                        color = GoldTextDark,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = human.name,
+                                        color = TextWhite,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        lineHeight = 15.sp
+                                    )
+                                    Text(
+                                        text = "${HazariEngine.toBengaliDigits(human.totalScore)} / 1000",
+                                        color = GoldLight,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        lineHeight = 13.sp
+                                    )
+                                }
+                            }
 
                         // Auto-Sort + READY Pill
                         Row(
@@ -456,7 +578,7 @@ fun GameTableScreen(
                             }
 
                             ReadyPillButton(
-                                text = if (human.isReady) "রেডি ✓" else "READY",
+                                text = if (human.isReady) "READY ✓" else "READY",
                                 icon = if (human.isReady) null else Icons.Filled.Check,
                                 onClick = onReady,
                                 enabled = state.phase == GamePhase.ARRANGING && !human.isReady,
@@ -464,15 +586,17 @@ fun GameTableScreen(
                             )
                         }
                     }
+                    }
 
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(if (isShowdownActive) 2.dp else 4.dp))
 
-                    // Single-Row 13 Cards (active group lifts up during showdown)
+                    // Single-Row 13 Cards (compact during showdown to free maximum table room for Top Player's cards)
                     GroupedHandRow(
                         cards = human.cards,
                         selectedIndex = state.selectedCardIndex,
                         orderWarnings = state.orderWarnings,
                         activeShowdownGroup = if (state.phase == GamePhase.SHOWDOWN) state.showdownStep else -1,
+                        compactShowdown = isShowdownActive,
                         interactionEnabled = state.phase == GamePhase.ARRANGING && !human.isReady,
                         onCardTapped = onCardTapped,
                         onSwapCards = onSwapCards,
@@ -540,10 +664,105 @@ private fun OvalEmeraldTableCanvas(modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun TopOpponentSeatBadge(
+    seat: PlayerSeat,
+    isWinner: Boolean,
+    showCardsBack: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val infinite = rememberInfiniteTransition(label = "top_winner_pulse")
+    val pulseAlpha by infinite.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse),
+        label = "top_pulse_alpha"
+    )
+
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xCC091318),
+        border = BorderStroke(
+            width = if (isWinner) 2.2.dp else 1.2.dp,
+            color = if (isWinner) GoldGlow.copy(alpha = pulseAlpha) else EmeraldBorder
+        ),
+        shadowElevation = if (isWinner) 10.dp else 4.dp,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF1E3A34))
+                    .border(1.2.dp, if (seat.isReady) EmeraldBright else GoldMain, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(seat.avatarInitial, color = GoldLight, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            }
+            Column(
+                modifier = Modifier.widthIn(max = 148.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = seat.name,
+                    color = TextWhite,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "${HazariEngine.toBengaliDigits(seat.totalScore)} pts",
+                        color = GoldLight,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        lineHeight = 11.sp,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = if (seat.isReady) "• Ready ✓" else "• Arranging...",
+                        color = if (seat.isReady) EmeraldBright else AmberWarn,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 11.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+            if (showCardsBack) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy((-8).dp),
+                    modifier = Modifier.padding(start = 2.dp)
+                ) {
+                    repeat(3) { i ->
+                        CardBackView(
+                            modifier = Modifier
+                                .size(width = 13.dp, height = 19.dp)
+                                .rotate((i - 1f) * 7f),
+                            cornerRadius = 2.dp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun OpponentSeatBadge(
     seat: PlayerSeat,
     isWinner: Boolean,
     showCardsBack: Boolean,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val infinite = rememberInfiniteTransition(label = "winner_pulse")
@@ -569,20 +788,28 @@ private fun OpponentSeatBadge(
             shadowElevation = if (isWinner) 10.dp else 3.dp
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(if (compact) 26.dp else 30.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF1E3A34))
                         .border(1.2.dp, if (seat.isReady) EmeraldBright else GoldMain, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(seat.avatarInitial, color = GoldLight, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Text(seat.avatarInitial, color = GoldLight, fontWeight = FontWeight.Bold, fontSize = if (compact) 10.sp else 11.sp)
                 }
-                Text(seat.name, color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 13.sp)
+                Text(
+                    text = seat.name,
+                    color = TextWhite,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     text = HazariEngine.toBengaliDigits(seat.totalScore),
                     color = GoldLight,
@@ -591,7 +818,7 @@ private fun OpponentSeatBadge(
                     lineHeight = 12.sp
                 )
                 Text(
-                    text = if (seat.isReady) "রেডি ✓" else "সাজাচ্ছে...",
+                    text = if (seat.isReady) "Ready ✓" else "Arranging...",
                     color = if (seat.isReady) EmeraldBright else AmberWarn,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -601,11 +828,11 @@ private fun OpponentSeatBadge(
         }
         if (showCardsBack) {
             Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
-                repeat(4) { i ->
+                repeat(if (compact) 3 else 4) { i ->
                     CardBackView(
                         modifier = Modifier
-                            .size(width = 14.dp, height = 20.dp)
-                            .rotate((i - 1.5f) * 6f),
+                            .size(width = 14.dp, height = if (compact) 18.dp else 20.dp)
+                            .rotate((i - if (compact) 1f else 1.5f) * 6f),
                         cornerRadius = 2.dp
                     )
                 }
@@ -619,6 +846,7 @@ private fun ArrangingCenterTimer(
     secondsLeft: Int,
     readyCount: Int,
     waitingForOthers: Boolean = false,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isUrgent = secondsLeft <= 10 && !waitingForOthers
@@ -633,13 +861,13 @@ private fun ArrangingCenterTimer(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
     ) {
         Surface(
             shape = CircleShape,
             color = Color(0x88000000),
             border = BorderStroke(
-                width = 3.dp,
+                width = if (compact) 2.5.dp else 3.dp,
                 color = when {
                     isUrgent -> UrgentRed
                     waitingForOthers -> EmeraldBright
@@ -647,7 +875,7 @@ private fun ArrangingCenterTimer(
                 }
             ),
             modifier = Modifier
-                .size(72.dp)
+                .size(if (compact) 54.dp else 68.dp)
                 .alpha(if (isUrgent) blinkAlpha else 1f)
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -666,7 +894,7 @@ private fun ArrangingCenterTimer(
                         waitingForOthers -> EmeraldBright
                         else -> GoldLight
                     },
-                    fontSize = 22.sp,
+                    fontSize = if (compact) 17.sp else 21.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -678,14 +906,16 @@ private fun ArrangingCenterTimer(
         ) {
             Text(
                 text = if (waitingForOthers) {
-                    "রেডি: ${HazariEngine.toBengaliDigits(readyCount)}/৪ • অন্য খেলোয়াড়দের রেডির অপেক্ষায়..."
+                    "Ready: ${HazariEngine.toBengaliDigits(readyCount)}/4 • Waiting..."
                 } else {
-                    "রেডি: ${HazariEngine.toBengaliDigits(readyCount)}/৪ • কার্ড ট্যাপ/ড্র্যাগ করুন"
+                    "Ready: ${HazariEngine.toBengaliDigits(readyCount)}/4 • Tap or drag cards"
                 },
                 color = if (waitingForOthers) GoldLight else EmeraldSoftText,
-                fontSize = 11.sp,
+                fontSize = if (compact) 10.sp else 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 3.dp else 4.dp),
                 textAlign = TextAlign.Center
             )
         }
@@ -696,7 +926,11 @@ private fun ArrangingCenterTimer(
 private fun ShowdownTableArena(
     showdown: ShowdownResult,
     seats: List<PlayerSeat>,
+    seatTop: PlayerSeat?,
+    seatLeft: PlayerSeat?,
+    seatRight: PlayerSeat?,
     flyingToWinner: Boolean,
+    compactHeight: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val winnerSeat = seats.firstOrNull { it.index == showdown.winnerSeatIndex }
@@ -706,96 +940,180 @@ private fun ShowdownTableArena(
         label = "fly_progress"
     )
     val winnerTarget = when (showdown.winnerSeatIndex) {
-        0 -> Offset(0f, 160f)
+        0 -> Offset(0f, 140f)
         1 -> Offset(-140f, 0f)
-        2 -> Offset(0f, -150f)
+        2 -> Offset(0f, -140f)
         else -> Offset(140f, 0f)
     }
 
-    Box(modifier = modifier) {
-        // Showdown Group Header Pill in Center
-        AnimatedVisibility(
-            visible = true,
-            enter = fadeIn() + scaleIn(spring()),
-            modifier = Modifier.align(Alignment.Center)
+    val cardW = if (compactHeight) 30.dp else 38.dp
+    val cardH = if (compactHeight) 42.dp else 54.dp
+    val rankSp = if (compactHeight) 10.sp else 12.sp
+    val suitSp = if (compactHeight) 9.sp else 11.sp
+    val centerSp = if (compactHeight) 13.sp else 17.sp
+
+    Column(
+        modifier = modifier.padding(top = 0.dp, bottom = 0.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        // TOP ROW (Elevated Seat 2): Badge + Seat 2's Showdown Cards side-by-side at the very top!
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 0.dp, end = 48.dp, start = 48.dp)
+                .zIndex(7f),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xCC041D14),
-                border = BorderStroke(1.5.dp, GoldGlow),
-                shadowElevation = 8.dp
+            seatTop?.let { seat ->
+                TopOpponentSeatBadge(
+                    seat = seat,
+                    isWinner = showdown.winnerSeatIndex == seat.index,
+                    showCardsBack = false,
+                    modifier = Modifier.testTag("seat_badge_top")
+                )
+            }
+            showdown.handsBySeat[2]?.let { cards ->
+                Spacer(Modifier.width(10.dp))
+                ShowdownHandCluster(
+                    cards = cards,
+                    handLabel = showdown.evalsBySeat[2]?.type?.bnLabel ?: "",
+                    isWinner = showdown.winnerSeatIndex == 2,
+                    flyOffset = if (flyingToWinner) winnerTarget * flyProgress else Offset.Zero,
+                    fadeOut = if (flyingToWinner && showdown.winnerSeatIndex != 2) 1f - flyProgress else 1f,
+                    cardWidth = cardW,
+                    cardHeight = cardH,
+                    rankFontSize = rankSp,
+                    suitFontSize = suitSp,
+                    centerSuitSize = centerSp,
+                    modifier = Modifier.testTag("showdown_hand_top")
+                )
+            }
+        }
+
+        // MIDDLE ROW: Left Player + Cards | Center Winner Pill | Right Cards + Player
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "গ্রুপ ${HazariEngine.toBengaliDigits(showdown.groupIndex + 1)}/৪",
-                        color = GoldLight,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                seatLeft?.let { seat ->
+                    OpponentSeatBadge(
+                        seat = seat,
+                        isWinner = showdown.winnerSeatIndex == seat.index,
+                        showCardsBack = false,
+                        compact = true,
+                        modifier = Modifier.testTag("seat_badge_left")
                     )
-                    if (winnerSeat != null) {
+                }
+                showdown.handsBySeat[1]?.let { cards ->
+                    ShowdownHandCluster(
+                        cards = cards,
+                        handLabel = showdown.evalsBySeat[1]?.type?.bnLabel ?: "",
+                        isWinner = showdown.winnerSeatIndex == 1,
+                        flyOffset = if (flyingToWinner) winnerTarget * flyProgress else Offset.Zero,
+                        fadeOut = if (flyingToWinner && showdown.winnerSeatIndex != 1) 1f - flyProgress else 1f,
+                        cardWidth = cardW,
+                        cardHeight = cardH,
+                        rankFontSize = rankSp,
+                        suitFontSize = suitSp,
+                        centerSuitSize = centerSp,
+                        modifier = Modifier.testTag("showdown_hand_left")
+                    )
+                }
+            }
+
+            // Showdown Group Header Pill cleanly in the center with zero overlap
+            AnimatedVisibility(
+                visible = true,
+                enter = fadeIn() + scaleIn(spring()),
+                modifier = Modifier
+                    .padding(horizontal = 6.dp)
+                    .zIndex(5f)
+                    .testTag("showdown_center_pill")
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xCC041D14),
+                    border = BorderStroke(1.5.dp, GoldGlow),
+                    shadowElevation = 8.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(
+                            horizontal = if (compactHeight) 10.dp else 14.dp,
+                            vertical = if (compactHeight) 4.dp else 6.dp
+                        ),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         Text(
-                            text = "${winnerSeat.name} • ${showdown.winningHand.type.bnLabel}",
-                            color = TextWhite,
+                            text = "Group ${HazariEngine.toBengaliDigits(showdown.groupIndex + 1)}/4",
+                            color = GoldLight,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
+                            fontSize = if (compactHeight) 10.sp else 12.sp,
+                            lineHeight = if (compactHeight) 12.sp else 14.sp
                         )
-                        Text(
-                            text = "+${HazariEngine.toBengaliDigits(showdown.totalTrickPoints)} পয়েন্ট",
-                            color = EmeraldBright,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
+                        if (winnerSeat != null) {
+                            Text(
+                                text = "${winnerSeat.name} • ${showdown.winningHand.type.bnLabel}",
+                                color = TextWhite,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = if (compactHeight) 11.sp else 13.sp,
+                                lineHeight = if (compactHeight) 13.sp else 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "+${HazariEngine.toBengaliDigits(showdown.totalTrickPoints)} pts",
+                                color = EmeraldBright,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = if (compactHeight) 10.sp else 12.sp,
+                                lineHeight = if (compactHeight) 12.sp else 14.sp
+                            )
+                        }
                     }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                showdown.handsBySeat[3]?.let { cards ->
+                    ShowdownHandCluster(
+                        cards = cards,
+                        handLabel = showdown.evalsBySeat[3]?.type?.bnLabel ?: "",
+                        isWinner = showdown.winnerSeatIndex == 3,
+                        flyOffset = if (flyingToWinner) winnerTarget * flyProgress else Offset.Zero,
+                        fadeOut = if (flyingToWinner && showdown.winnerSeatIndex != 3) 1f - flyProgress else 1f,
+                        cardWidth = cardW,
+                        cardHeight = cardH,
+                        rankFontSize = rankSp,
+                        suitFontSize = suitSp,
+                        centerSuitSize = centerSp,
+                        modifier = Modifier.testTag("showdown_hand_right")
+                    )
+                }
+                seatRight?.let { seat ->
+                    OpponentSeatBadge(
+                        seat = seat,
+                        isWinner = showdown.winnerSeatIndex == seat.index,
+                        showCardsBack = false,
+                        compact = true,
+                        modifier = Modifier.testTag("seat_badge_right")
+                    )
                 }
             }
         }
 
-        // Seat 2 (Top)
-        showdown.handsBySeat[2]?.let { cards ->
-            ShowdownHandCluster(
-                cards = cards,
-                handLabel = showdown.evalsBySeat[2]?.type?.bnLabel ?: "",
-                isWinner = showdown.winnerSeatIndex == 2,
-                flyOffset = if (flyingToWinner) winnerTarget * flyProgress else Offset.Zero,
-                fadeOut = if (flyingToWinner && showdown.winnerSeatIndex != 2) 1f - flyProgress else 1f,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 78.dp)
-            )
-        }
-
-        // Seat 1 (Left)
-        showdown.handsBySeat[1]?.let { cards ->
-            ShowdownHandCluster(
-                cards = cards,
-                handLabel = showdown.evalsBySeat[1]?.type?.bnLabel ?: "",
-                isWinner = showdown.winnerSeatIndex == 1,
-                flyOffset = if (flyingToWinner) winnerTarget * flyProgress else Offset.Zero,
-                fadeOut = if (flyingToWinner && showdown.winnerSeatIndex != 1) 1f - flyProgress else 1f,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 66.dp)
-            )
-        }
-
-        // Seat 3 (Right)
-        showdown.handsBySeat[3]?.let { cards ->
-            ShowdownHandCluster(
-                cards = cards,
-                handLabel = showdown.evalsBySeat[3]?.type?.bnLabel ?: "",
-                isWinner = showdown.winnerSeatIndex == 3,
-                flyOffset = if (flyingToWinner) winnerTarget * flyProgress else Offset.Zero,
-                fadeOut = if (flyingToWinner && showdown.winnerSeatIndex != 3) 1f - flyProgress else 1f,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 66.dp)
-            )
-        }
-
-        // Seat 0 (Bottom - Human)
+        // BOTTOM ROW (Seat 0 - Human's showdown cards)
         showdown.handsBySeat[0]?.let { cards ->
             ShowdownHandCluster(
                 cards = cards,
@@ -803,9 +1121,14 @@ private fun ShowdownTableArena(
                 isWinner = showdown.winnerSeatIndex == 0,
                 flyOffset = if (flyingToWinner) winnerTarget * flyProgress else Offset.Zero,
                 fadeOut = if (flyingToWinner && showdown.winnerSeatIndex != 0) 1f - flyProgress else 1f,
+                cardWidth = cardW,
+                cardHeight = cardH,
+                rankFontSize = rankSp,
+                suitFontSize = suitSp,
+                centerSuitSize = centerSp,
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 14.dp)
+                    .padding(bottom = 2.dp)
+                    .testTag("showdown_hand_bottom")
             )
         }
     }
@@ -818,10 +1141,15 @@ private fun ShowdownHandCluster(
     isWinner: Boolean,
     flyOffset: Offset,
     fadeOut: Float,
+    cardWidth: Dp = 36.dp,
+    cardHeight: Dp = 52.dp,
+    rankFontSize: androidx.compose.ui.unit.TextUnit = 12.sp,
+    suitFontSize: androidx.compose.ui.unit.TextUnit = 11.sp,
+    centerSuitSize: androidx.compose.ui.unit.TextUnit = 16.sp,
     modifier: Modifier = Modifier
 ) {
     val winnerScale by animateFloatAsState(
-        targetValue = if (isWinner) 1.12f else 0.96f,
+        targetValue = if (isWinner) 1.08f else 0.96f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
         label = "showdown_winner_scale"
     )
@@ -829,7 +1157,7 @@ private fun ShowdownHandCluster(
         modifier = modifier
             .graphicsLayer {
                 translationX = flyOffset.x
-                translationY = flyOffset.y + if (isWinner && fadeOut >= 0.99f) -10f else 0f
+                translationY = flyOffset.y + if (isWinner && fadeOut >= 0.99f) -4f else 0f
                 scaleX = winnerScale
                 scaleY = winnerScale
                 alpha = fadeOut
@@ -838,7 +1166,7 @@ private fun ShowdownHandCluster(
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy((-6).dp),
+            horizontalArrangement = Arrangement.spacedBy((-4).dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             cards.forEach { card ->
@@ -846,11 +1174,11 @@ private fun ShowdownHandCluster(
                     card = card,
                     isSelected = isWinner,
                     isCompact = true,
-                    rankFontSize = 12.sp,
-                    suitFontSize = 11.sp,
-                    centerSuitSize = 17.sp,
-                    cornerRadius = 6.dp,
-                    modifier = Modifier.size(width = 38.dp, height = 56.dp)
+                    rankFontSize = rankFontSize,
+                    suitFontSize = suitFontSize,
+                    centerSuitSize = centerSuitSize,
+                    cornerRadius = 5.dp,
+                    modifier = Modifier.size(width = cardWidth, height = cardHeight)
                 )
             }
         }
@@ -863,8 +1191,10 @@ private fun ShowdownHandCluster(
                 text = handLabel,
                 color = if (isWinner) GoldTextDark else TextWhite,
                 fontWeight = FontWeight.Bold,
-                fontSize = 9.sp,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                fontSize = 8.5.sp,
+                lineHeight = 10.sp,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
             )
         }
     }
@@ -876,6 +1206,7 @@ private fun GroupedHandRow(
     selectedIndex: Int?,
     orderWarnings: Set<Int>,
     activeShowdownGroup: Int = -1,
+    compactShowdown: Boolean = false,
     interactionEnabled: Boolean,
     onCardTapped: (Int) -> Unit,
     onSwapCards: (Int, Int) -> Unit,
@@ -889,8 +1220,12 @@ private fun GroupedHandRow(
         // 13 cards together in one continuous row with 12 equal gaps
         val totalGaps = cardGap * 12
         val rawCardWidth = (maxWidth - totalGaps) / 13f
-        val cardWidth = rawCardWidth.coerceIn(22.dp, 48.dp)
-        val cardHeight = (cardWidth * 1.85f).coerceIn(58.dp, 88.dp)
+        val cardWidth = rawCardWidth.coerceIn(22.dp, 46.dp)
+        val cardHeight = if (compactShowdown) {
+            (cardWidth * 0.92f).coerceIn(34.dp, 42.dp)
+        } else {
+            (cardWidth * 1.62f).coerceIn(56.dp, 76.dp)
+        }
 
         // Precompute exact X-start of each card slot in Px for smooth drag-and-drop hit testing
         val slotWidthPx = with(density) { cardWidth.toPx() }
@@ -928,7 +1263,7 @@ private fun GroupedHandRow(
             modifier = Modifier
                 .align(Alignment.Center)
                 .width(with(density) { rowWidthPx.toDp() })
-                .height(cardHeight + 28.dp)
+                .height(cardHeight + if (compactShowdown) 8.dp else 18.dp)
                 .pointerInput(interactionEnabled, slotCentersPx) {
                     if (!interactionEnabled) return@pointerInput
                     detectDragGestures(
@@ -1126,7 +1461,7 @@ private fun ScoreNotePopupCard(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "ফলাফল নোট • রাঃ ${HazariEngine.toBengaliDigits(roundNumber)}",
+                        text = "Score Note • R${HazariEngine.toBengaliDigits(roundNumber)}",
                         color = noteInk,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
@@ -1139,7 +1474,7 @@ private fun ScoreNotePopupCard(
                     color = Color(0x26B8860B)
                 ) {
                     Text(
-                        text = "২ সেঃ",
+                        text = "2s",
                         color = Color(0xFF7D5600),
                         fontWeight = FontWeight.Bold,
                         fontSize = 9.sp,
@@ -1207,7 +1542,7 @@ private fun ScoreNotePopupCard(
                 HorizontalDivider(thickness = 0.8.dp, color = noteRule)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "রাউন্ড হিসাব (মোট ${HazariEngine.toBengaliDigits(history.size)}টি)",
+                        text = "Round history (${HazariEngine.toBengaliDigits(history.size)} total)",
                         color = noteMuted,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.SemiBold
@@ -1217,7 +1552,7 @@ private fun ScoreNotePopupCard(
                             "${s.name.take(2)}:${HazariEngine.toBengaliDigits(record.pointsBySeat[s.index] ?: 0)}"
                         }
                         Text(
-                            text = "রা${HazariEngine.toBengaliDigits(record.roundNumber)}: $line",
+                            text = "R${HazariEngine.toBengaliDigits(record.roundNumber)}: $line",
                             color = noteInk.copy(alpha = 0.88f),
                             fontSize = 9.sp,
                             lineHeight = 11.sp,

@@ -16,6 +16,7 @@
         android:theme="@style/Theme.HazariPro">
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="true"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.HazariPro">
