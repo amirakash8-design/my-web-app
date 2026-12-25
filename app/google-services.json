@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "148553664892",
+    "project_id": "hajari-pro",
+    "storage_bucket": "hajari-pro.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:148553664892:android:c7a9d815685f1fef933cf9",
+        "android_client_info": {
+          "package_name": "com.aistudio.hazaripro.kqvtxm"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "148553664892-tcedff6evqn31pml6b05cjnjmepsersi.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDxjiYJuSm6gCMBrtUdFoFIflv5CHXsPLQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "148553664892-tcedff6evqn31pml6b05cjnjmepsersi.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
