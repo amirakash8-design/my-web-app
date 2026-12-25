@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "148553664892-2c6mah7agn9h0kab60114ligjhcapt3q.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.hazaripro.kqvtxm",
+            "certificate_hash": "bbcb9af57f698a714c36567683a02d91f29a7627"
+          }
+        },
+        {
           "client_id": "148553664892-tcedff6evqn31pml6b05cjnjmepsersi.apps.googleusercontent.com",
           "client_type": 3
         }
