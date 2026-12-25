@@ -15,12 +15,16 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-      - name: Restore debug keystore
+      - name: Restore or Generate debug keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
-            echo "Restored debug.keystore SHA-1:"
-            keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:"
+            echo "Restored debug.keystore"
+            keytool -list -v -keystore debug.keystore -storepass android
+          else
+            echo "debug.keystore.base64 not found. Generating a new one..."
+            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated new debug.keystore"
           fi
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -31,4 +35,3 @@ jobs:
         with:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
-          
