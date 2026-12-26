@@ -776,7 +776,6 @@
     clearGameTimers();
     state.seats = state.seats.map((s) => ({
       ...s,
-      cards: E.sortContiguousGroupsByStrength(s.cards),
       isReady: true,
     }));
     state.selectedCardIndex = null;
