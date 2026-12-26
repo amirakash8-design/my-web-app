@@ -289,13 +289,13 @@ fun GoogleSignInRequiredModal(
             ) {
                 Icon(Icons.Filled.Groups, contentDescription = null, tint = ProCyan, modifier = Modifier.size(44.dp))
                 Text(
-                    "Google Sign-In Required",
+                    "Link Google for Online Rooms",
                     style = MaterialTheme.typography.titleLarge,
                     color = GoldLight,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    "Sign in with your Google account to browse live open betting tables, search players, and play real-time 4-player matches.",
+                    "Your phone login is active for local play and your profile. To join real-time 4-player online or betting rooms on our secure cloud server, link your Google account once — your name and phone number stay saved.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = EmeraldSoftText.copy(alpha = 0.9f),
                     textAlign = TextAlign.Center

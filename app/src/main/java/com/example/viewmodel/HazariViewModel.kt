@@ -1142,6 +1142,12 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
 
     // ==================== ONLINE PRO REAL-TIME MATCHMAKING ====================
 
+    private fun resolveOnlineDisplayName(firebaseUser: FirebaseUser): String =
+        _uiState.value.user?.name?.takeIf { it.isNotBlank() && it != "Guest Player" }
+            ?: firebaseUser.displayName?.takeIf { it.isNotBlank() }
+            ?: firebaseUser.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
+            ?: "Player"
+
     fun startOnlineProMatchmaking() {
         openFreeTablesLobby()
     }
@@ -1166,9 +1172,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
-        val displayName = currentFirebaseUser.displayName?.takeIf { it.isNotBlank() }
-            ?: _uiState.value.user?.name
-            ?: "Player"
+        val displayName = resolveOnlineDisplayName(currentFirebaseUser)
         val initial = displayName.take(1)
 
         cancelAllRoomAndGameJobs()
@@ -1625,9 +1629,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
     fun joinFreeRoom(room: ProRoom) {
         val currentFirebaseUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
         val repo = matchmakingRepo ?: return
-        val displayName = currentFirebaseUser.displayName?.takeIf { it.isNotBlank() }
-            ?: _uiState.value.user?.name
-            ?: "Player"
+        val displayName = resolveOnlineDisplayName(currentFirebaseUser)
         val initial = displayName.take(1)
 
         cancelAllRoomAndGameJobs()
@@ -1668,9 +1670,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
     fun createFreeTable() {
         val currentFirebaseUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
         val repo = matchmakingRepo ?: return
-        val displayName = currentFirebaseUser.displayName?.takeIf { it.isNotBlank() }
-            ?: _uiState.value.user?.name
-            ?: "Player"
+        val displayName = resolveOnlineDisplayName(currentFirebaseUser)
         val initial = displayName.take(1)
 
         cancelAllRoomAndGameJobs()
@@ -1745,9 +1745,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         val repo = matchmakingRepo ?: return
         if (!reserveStake(room.betUsdt)) return
 
-        val displayName = currentFirebaseUser.displayName?.takeIf { it.isNotBlank() }
-            ?: _uiState.value.user?.name
-            ?: "Player"
+        val displayName = resolveOnlineDisplayName(currentFirebaseUser)
         val initial = displayName.take(1)
 
         cancelAllRoomAndGameJobs()
@@ -1791,9 +1789,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         val repo = matchmakingRepo ?: return
         if (!reserveStake(stakeUsdt)) return
 
-        val displayName = currentFirebaseUser.displayName?.takeIf { it.isNotBlank() }
-            ?: _uiState.value.user?.name
-            ?: "Player"
+        val displayName = resolveOnlineDisplayName(currentFirebaseUser)
         val initial = displayName.take(1)
 
         cancelAllRoomAndGameJobs()
@@ -1834,9 +1830,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         val repo = matchmakingRepo ?: return
         if (!reserveStake(stakeUsdt)) return
 
-        val displayName = currentFirebaseUser.displayName?.takeIf { it.isNotBlank() }
-            ?: _uiState.value.user?.name
-            ?: "Player"
+        val displayName = resolveOnlineDisplayName(currentFirebaseUser)
         val initial = displayName.take(1)
 
         cancelAllRoomAndGameJobs()
