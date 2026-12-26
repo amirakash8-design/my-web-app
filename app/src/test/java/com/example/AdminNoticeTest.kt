@@ -80,6 +80,9 @@ class AdminNoticeTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("lobby_notice_banner").assertIsDisplayed()
         composeRule.onNodeWithText("আজ রাত ৯টায় টুর্নামেন্ট!").assertIsDisplayed()
+        val bannerTop = composeRule.onNodeWithTag("lobby_notice_banner").fetchSemanticsNode().boundsInRoot.top
+        val rulesTop = composeRule.onNodeWithTag("lobby_rules_button").fetchSemanticsNode().boundsInRoot.top
+        org.junit.Assert.assertTrue("Admin notice must be pinned at the very top above profile/wallet bar", bannerTop < rulesTop)
 
         // Clearing notice hides the banner again
         composeRule.runOnUiThread { vm.publishLobbyNotice("") }

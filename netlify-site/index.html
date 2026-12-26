@@ -72,6 +72,15 @@
   <!-- LOBBY SCREEN -->
   <section id="screen-lobby" class="screen hidden lobby-screen">
     <div class="lobby-wrap lobby-has-bottom-nav">
+      <!-- ADMIN NOTICE BANNER (PINNED AT VERY TOP) -->
+      <div id="lobby-notice-banner" class="lobby-notice-banner hidden" role="status" aria-live="polite">
+        <div class="lobby-notice-icon" aria-hidden="true">📢</div>
+        <div class="lobby-notice-body">
+          <div class="lobby-notice-label">ADMIN NOTICE</div>
+          <div id="lobby-notice-text" class="lobby-notice-text"></div>
+        </div>
+      </div>
+
       <div class="glass-panel lobby-topbar">
         <div class="row-between">
           <div class="profile-group" id="lobby-profile-trigger" role="button" tabindex="0">
@@ -96,15 +105,6 @@
           <div id="lobby-bdt-pill" class="wallet-pill bdt"><span class="lbl">৳:</span> <span id="lobby-bdt">0</span></div>
           <button id="lobby-deposit-btn" class="gold-btn">Deposit</button>
           <button id="lobby-withdraw-btn" class="emerald-btn" style="min-height:48px;padding:10px 16px;">Withdraw</button>
-        </div>
-      </div>
-
-      <!-- ADMIN NOTICE BANNER -->
-      <div id="lobby-notice-banner" class="lobby-notice-banner hidden" role="status" aria-live="polite">
-        <div class="lobby-notice-icon" aria-hidden="true">📢</div>
-        <div class="lobby-notice-body">
-          <div class="lobby-notice-label">NOTICE</div>
-          <div id="lobby-notice-text" class="lobby-notice-text"></div>
         </div>
       </div>
 

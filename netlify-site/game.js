@@ -210,7 +210,7 @@
     phase: 'ARRANGING', // ARRANGING | SHOWDOWN | ROUND_SUMMARY | MATCH_OVER
     seats: [],
     selectedCardIndex: null,
-    timeLeft: 120,
+    timeLeft: 100,
     activeShowdown: null,
     showdownStep: -1,
     roundHistory: [],
@@ -589,10 +589,13 @@
     const stage = $('center-stage');
     if (state.phase === 'ARRANGING') {
       const urgent = state.timeLeft <= 15;
+      const mins = Math.floor(state.timeLeft / 60);
+      const secs = String(state.timeLeft % 60).padStart(2, '0');
+      const formattedTime = `${E.toBengaliDigits(mins)}:${secs.split('').map((d) => E.toBengaliDigits(d)).join('')}`;
       stage.innerHTML = `
         <div class="stage-title">Arrange your cards and tap READY</div>
         <div class="stage-sub">Put your strongest set first in 3 • 3 • 3 • 4 groups.</div>
-        <div class="timer-pill ${urgent ? 'urgent' : ''}">⏱ ${E.toBengaliDigits(state.timeLeft)}s</div>
+        <div class="timer-pill ${urgent ? 'urgent' : ''}">⏱ ${formattedTime}</div>
         <div class="stage-sub" style="font-size:12px;">Tap one card, then tap another to move it.</div>
       `;
     } else if (state.phase === 'SHOWDOWN' && state.activeShowdown) {
@@ -706,7 +709,7 @@
     }));
     state.phase = 'ARRANGING';
     state.selectedCardIndex = null;
-    state.timeLeft = 120;
+    state.timeLeft = 100;
     state.activeShowdown = null;
     state.showScoreNote = false;
     state.roundCountdown = 0;
@@ -1655,23 +1658,31 @@
   function openChampionModal(leader) {
     const sorted = [...state.seats].sort((a, b) => b.totalScore - a.totalScore);
     openModal(`
-      <div style="text-align:center;">
-        <div style="font-size:44px;">🏆</div>
-        <div class="modal-title">${escapeHtml(leader.name)}${leader.isHuman ? ' (You)' : ''} — Champion!</div>
-        ${state.prizeWon > 0 ? `<p style="color:var(--emerald-bright);font-weight:800;margin-top:4px;">Won: +$${state.prizeWon.toFixed(2)} USDT (৳${ADMIN_FEE_BDT} admin fee deducted)</p>` : ''}
-      </div>
-      ${sorted.map((s, i) => `
-        <div class="score-row ${i === 0 ? 'leader' : ''}">
-          <span>${E.toBengaliDigits(i + 1)}. ${escapeHtml(s.name)}${s.isHuman ? ' (You)' : ''}</span>
-          <strong style="color:var(--gold-light);">${E.toBengaliDigits(s.totalScore)} pts</strong>
+      <div class="champion-header">
+        <div class="champion-trophy" aria-hidden="true">🏆</div>
+        <div style="flex:1;min-width:0;">
+          <div class="modal-title" style="font-size:18px;line-height:1.2;">${escapeHtml(leader.name)}${leader.isHuman ? ' (You)' : ''} — Champion!</div>
+          <div style="font-size:12px;color:var(--emerald-soft);font-weight:700;">Final Score: ${E.toBengaliDigits(leader.totalScore)} pts</div>
         </div>
-      `).join('')}
-      <div class="tab-row">
-        <button class="outline-btn" id="champ-lobby">Back to Lobby</button>
-        <button class="gold-btn" id="champ-rematch">Play Again</button>
+        <button class="champion-close-btn" id="champ-close-lobby" title="Back to Lobby" aria-label="Back to Lobby">✕</button>
       </div>
-    `);
-    $('champ-lobby').onclick = () => { clearGameTimers(); closeModal(); showScreen('LOBBY'); };
+      ${state.prizeWon > 0 ? `<div style="text-align:center;padding:6px 10px;border-radius:10px;background:rgba(245,158,11,0.18);border:1px solid var(--gold-glow);color:var(--gold-light);font-weight:800;font-size:12px;">Won: +$${state.prizeWon.toFixed(2)} USDT (৳${ADMIN_FEE_BDT} admin fee deducted)</div>` : ''}
+      <div class="champion-list">
+        ${sorted.map((s, i) => `
+          <div class="score-row ${i === 0 ? 'leader' : ''}" style="padding:7px 12px;font-size:13px;">
+            <span>${E.toBengaliDigits(i + 1)}. ${escapeHtml(s.name)}${s.isHuman ? ' (You)' : ''}</span>
+            <strong style="color:var(--gold-light);">${E.toBengaliDigits(s.totalScore)} pts</strong>
+          </div>
+        `).join('')}
+      </div>
+      <div class="tab-row">
+        <button class="emerald-btn" id="champ-lobby" style="min-height:46px;">← Back to Lobby</button>
+        <button class="gold-btn" id="champ-rematch" style="min-height:46px;">Play Again</button>
+      </div>
+    `, 'champion-card');
+    const goLobby = () => { clearGameTimers(); closeModal(); showScreen('LOBBY'); };
+    $('champ-lobby').onclick = goLobby;
+    $('champ-close-lobby').onclick = goLobby;
     $('champ-rematch').onclick = () => {
       if (state.gameMode === 'ONLINE_BET') {
         if (state.wallet.usdt < state.tableBet) {

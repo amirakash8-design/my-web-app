@@ -500,10 +500,13 @@ class ProMatchmakingRepository(
     /**
      * Streams the live admin announcement shown in the lobby (app_config/lobby_notice).
      */
-    fun observeLobbyNotice(): Flow<String> {
+    fun observeLobbyNotice(): Flow<String?> {
         val docRef = db.collection("app_config").document("lobby_notice")
         return docRef.snapshots()
-            .map { snap -> snap.getString("text")?.trim()?.take(200).orEmpty() }
+            .map { snap ->
+                if (!snap.exists()) null
+                else snap.getString("text")?.trim()?.take(200).orEmpty()
+            }
             .catch { e ->
                 handleFirestoreError(e as Exception, OperationType.GET, docRef.path)
             }

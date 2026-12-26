@@ -283,7 +283,7 @@ data class HazariUiState(
     val phase: GamePhase = GamePhase.ARRANGING,
     val seats: List<PlayerSeat> = emptyList(),
     val selectedCardIndex: Int? = null,
-    val timeRemainingSeconds: Int = 120,
+    val timeRemainingSeconds: Int = 100,
     val orderWarnings: Set<Int> = emptySet(),
     val activeShowdown: ShowdownResult? = null,
     val showdownStep: Int = -1,

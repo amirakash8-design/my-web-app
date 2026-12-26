@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Campaign
@@ -2019,84 +2020,197 @@ fun ChampionModal(
     onLobby: () -> Unit
 ) {
     val isHumanWin = winner.isHuman
-    Dialog(onDismissRequest = {}) {
+    Dialog(
+        onDismissRequest = onLobby,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         GlassPanel(
             backgroundColor = ModalEmerald,
             borderColor = GoldGlow,
-            cornerRadius = 28,
-            contentPadding = PaddingValues(22.dp)
+            cornerRadius = 24,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 460.dp)
+                .heightIn(max = 380.dp)
         ) {
             Column(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(GoldMain.copy(alpha = 0.22f))
-                        .border(2.dp, GoldGlow, CircleShape),
-                    contentAlignment = Alignment.Center
+                // Compact top header with trophy, champion title, and quick close-to-lobby button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = GoldLight, modifier = Modifier.size(40.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(GoldMain.copy(alpha = 0.24f))
+                            .border(1.8.dp, GoldGlow, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.EmojiEvents,
+                            contentDescription = "Champion Trophy",
+                            tint = GoldLight,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isHumanWin) "You're the Champion!" else "${winner.name} is the Champion!",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 18.sp
+                            ),
+                            color = GoldLight,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Final Score: ${HazariEngine.toBengaliDigits(winner.totalScore)} pts",
+                            color = EmeraldSoftText,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                    }
+                    IconButton(
+                        onClick = onLobby,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("champion_close_lobby_button")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x99000000))
+                                .border(1.2.dp, GoldGlow.copy(alpha = 0.7f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Back to Lobby",
+                                tint = GoldLight,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
-                Text(
-                    if (isHumanWin) "Congratulations! You're the Champion!" else "${winner.name} is the Champion!",
-                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp),
-                    color = GoldLight,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    "Final Score: ${HazariEngine.toBengaliDigits(winner.totalScore)} pts",
-                    color = EmeraldSoftText,
-                    fontWeight = FontWeight.SemiBold
-                )
+
                 if (gameMode == GameMode.ONLINE_BET && prizeWonUsdt > 0.0) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = GoldMain.copy(alpha = 0.2f),
-                        border = BorderStroke(1.dp, GoldGlow)
+                        border = BorderStroke(1.dp, GoldGlow),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            "Won: +$${formatUsdt(prizeWonUsdt)} USDT (৳10 admin fee deducted)",
+                            text = "Won: +$${formatUsdt(prizeWonUsdt)} USDT (৳10 admin fee deducted)",
                             color = GoldLight,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center
                         )
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                seats.sortedByDescending { it.totalScore }.forEachIndexed { idx, s ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("${HazariEngine.toBengaliDigits(idx + 1)}. ${s.name}", color = if (s.isHuman) GoldLight else TextWhite, fontSize = 13.sp)
-                        Text("${HazariEngine.toBengaliDigits(s.totalScore)} pts", color = EmeraldSoftText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                GoldMetallicButton(
-                    text = "Play Again",
-                    onClick = onRematch,
-                    modifier = Modifier.fillMaxWidth(),
-                    testTag = "rematch_button"
-                )
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0x73000000),
-                    border = BorderStroke(1.dp, EmeraldBorder),
+
+                // Scrollable winner standings so bottom buttons are always pinned and visible
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
-                        .clickable(onClick = onLobby)
-                        .testTag("back_to_lobby_button")
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("Back to Lobby", color = EmeraldSoftText, fontWeight = FontWeight.Bold)
+                    seats.sortedByDescending { it.totalScore }.forEachIndexed { idx, s ->
+                        val isLeader = idx == 0
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isLeader) GoldMain.copy(alpha = 0.16f) else Color(0x4D000000),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isLeader) GoldGlow.copy(alpha = 0.75f) else EmeraldBorder.copy(alpha = 0.4f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${HazariEngine.toBengaliDigits(idx + 1)}. ${s.name}${if (s.isHuman) " (You)" else ""}",
+                                    color = if (isLeader || s.isHuman) GoldLight else TextWhite,
+                                    fontWeight = if (isLeader) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "${HazariEngine.toBengaliDigits(s.totalScore)} pts",
+                                    color = if (isLeader) GoldLight else EmeraldSoftText,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
                     }
+                }
+
+                // Pinned side-by-side actions: always visible in Free, Betting, and Online modes
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xB3062B1F),
+                        border = BorderStroke(1.3.dp, EmeraldBright.copy(alpha = 0.8f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onLobby)
+                            .testTag("back_to_lobby_button")
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = null,
+                                tint = EmeraldBright,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Back to Lobby",
+                                color = TextWhite,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    GoldMetallicButton(
+                        text = "Play Again",
+                        onClick = onRematch,
+                        modifier = Modifier.weight(1f),
+                        testTag = "rematch_button"
+                    )
                 }
             }
         }

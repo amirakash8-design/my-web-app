@@ -342,6 +342,7 @@ fun HazariApp(viewModel: HazariViewModel = viewModel()) {
 
         if (state.phase == GamePhase.MATCH_OVER && state.screen == AppScreen.GAME) {
             val winner = state.seats.firstOrNull { it.index == state.championSeatIndex }
+                ?: state.seats.maxByOrNull { it.totalScore }
             if (winner != null) {
                 ChampionModal(
                     winner = winner,

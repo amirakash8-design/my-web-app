@@ -131,6 +131,63 @@ fun LobbyScreen(
                 .fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Pinned Admin Notice Banner at the VERY TOP of the screen (visible across all tabs & scroll positions)
+            val lobbyNotice = state.adminSettings.lobbyNotice.trim()
+            if (lobbyNotice.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
+                    color = Color(0xF0053022),
+                    border = BorderStroke(1.4.dp, GoldGlow.copy(alpha = 0.9f)),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .widthIn(max = 880.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .testTag("lobby_notice_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(GoldMain.copy(alpha = 0.28f))
+                                .border(1.2.dp, GoldLight.copy(alpha = 0.8f), RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Campaign,
+                                contentDescription = "Notice",
+                                tint = GoldLight,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "ADMIN NOTICE",
+                                color = GoldLight,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.9.sp
+                            )
+                            Text(
+                                text = lobbyNotice,
+                                color = TextWhite,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 19.sp
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
             // Scrollable main content matching original lobby aesthetic
             Column(
                 modifier = Modifier
@@ -276,61 +333,6 @@ fun LobbyScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Admin Notice Banner (visible whenever admin publishes a notice)
-                val lobbyNotice = state.adminSettings.lobbyNotice.trim()
-                if (lobbyNotice.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xCC063325),
-                        border = BorderStroke(1.2.dp, GoldMain.copy(alpha = 0.7f)),
-                        shadowElevation = 4.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("lobby_notice_banner")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(GoldMain.copy(alpha = 0.2f))
-                                    .border(1.dp, GoldLight.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Campaign,
-                                    contentDescription = "Notice",
-                                    tint = GoldLight,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "NOTICE",
-                                    color = GoldLight,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.8.sp
-                                )
-                                Text(
-                                    text = lobbyNotice,
-                                    color = TextWhite,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = FontWeight.Medium,
-                                        lineHeight = 19.sp
-                                    )
                                 )
                             }
                         }

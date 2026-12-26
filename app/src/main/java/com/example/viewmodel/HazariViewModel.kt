@@ -1043,6 +1043,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         lobbyNoticeObserverJob?.cancel()
         lobbyNoticeObserverJob = viewModelScope.launch {
             repo.observeLobbyNotice().collect { remoteText ->
+                if (remoteText == null) return@collect
                 val clean = remoteText.trim().take(200)
                 val current = _uiState.value.adminSettings
                 if (clean != current.lobbyNotice) {
@@ -1413,7 +1414,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                         phase = GamePhase.ARRANGING,
                         seats = seats,
                         selectedCardIndex = null,
-                        timeRemainingSeconds = 120,
+                        timeRemainingSeconds = 100,
                         waitingForOnlineReady = (myUid in room.readyUids),
                         activeShowdown = null,
                         showdownStep = -1,
@@ -1917,7 +1918,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 phase = GamePhase.ARRANGING,
                 seats = dealtSeats,
                 selectedCardIndex = null,
-                timeRemainingSeconds = 120,
+                timeRemainingSeconds = 100,
                 orderWarnings = warnings,
                 championSeatIndex = null,
                 onlinePrizeWonUsdt = 0.0,
@@ -2060,7 +2061,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 phase = GamePhase.ARRANGING,
                 seats = dealtSeats,
                 selectedCardIndex = null,
-                timeRemainingSeconds = 120,
+                timeRemainingSeconds = 100,
                 orderWarnings = warnings,
                 activeShowdown = null,
                 showdownStep = -1,
