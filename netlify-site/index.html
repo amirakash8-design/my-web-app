@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Hazari Pro — 1000-Point Card Game</title>
+  <meta name="description" content="Hazari Pro: 4-player 1000-point card game with free bot mode, demo bet mode, and classic casino cards." />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- LOGIN SCREEN -->
+  <section id="screen-login" class="screen screen-center">
+    <div class="glass-panel login-card">
+      <div class="crest" aria-hidden="true">♠</div>
+      <div class="suit-row" aria-hidden="true">
+        <span style="color:var(--gold-light)">♠</span>
+        <span class="red">♥</span>
+        <span style="color:var(--gold-light)">♣</span>
+        <span class="red">♦</span>
+      </div>
+      <h1 class="brand-title">Hazari Pro</h1>
+      <p class="brand-sub">4-Player 1000-Point Card Game • Free Bot &amp; Demo Mode</p>
+
+      <div style="width:100%;display:flex;flex-direction:column;gap:10px;text-align:left;">
+        <div>
+          <label class="field-label" for="login-name-input">Full Name</label>
+          <input id="login-name-input" class="field-input" type="text" maxlength="30" placeholder="Enter your name" autocomplete="name" />
+        </div>
+        <div>
+          <label class="field-label" for="login-phone-input">Phone Number</label>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <select id="login-country-code" class="field-input" aria-label="Country code" style="width:112px;flex:0 0 112px;padding:10px 6px;font-weight:700;">
+              <option value="+880" data-country="Bangladesh" data-flag="🇧🇩" data-example="17XXXXXXXX" selected>🇧🇩 +880</option>
+              <option value="+91" data-country="India" data-flag="🇮🇳" data-example="98XXXXXXXX">🇮🇳 +91</option>
+              <option value="+92" data-country="Pakistan" data-flag="🇵🇰" data-example="30XXXXXXXX">🇵🇰 +92</option>
+              <option value="+966" data-country="Saudi Arabia" data-flag="🇸🇦" data-example="5XXXXXXXX">🇸🇦 +966</option>
+              <option value="+971" data-country="UAE" data-flag="🇦🇪" data-example="5XXXXXXXX">🇦🇪 +971</option>
+              <option value="+60" data-country="Malaysia" data-flag="🇲🇾" data-example="1XXXXXXXX">🇲🇾 +60</option>
+              <option value="+65" data-country="Singapore" data-flag="🇸🇬" data-example="8XXXXXXX">🇸🇬 +65</option>
+              <option value="+44" data-country="United Kingdom" data-flag="🇬🇧" data-example="7XXXXXXXXX">🇬🇧 +44</option>
+              <option value="+1" data-country="USA / Canada" data-flag="🇺🇸" data-example="555XXXXXXX">🇺🇸 +1</option>
+              <option value="+968" data-country="Oman" data-flag="🇴🇲" data-example="9XXXXXXX">🇴🇲 +968</option>
+              <option value="+974" data-country="Qatar" data-flag="🇶🇦" data-example="5XXXXXXX">🇶🇦 +974</option>
+              <option value="+965" data-country="Kuwait" data-flag="🇰🇼" data-example="5XXXXXXX">🇰🇼 +965</option>
+            </select>
+            <input id="login-phone-input" class="field-input" type="tel" maxlength="16" inputmode="tel" placeholder="17XXXXXXXX" autocomplete="tel" style="flex:1;" />
+          </div>
+        </div>
+        <div style="font-size:11px;color:rgba(209,250,229,0.82);text-align:center;">
+          No OTP required • 1 phone number = 1 account
+        </div>
+        <div id="login-error-msg" class="hidden" style="font-size:12px;font-weight:700;color:#fca5a5;background:rgba(220,38,38,0.22);border:1px solid rgba(239,68,68,0.55);border-radius:10px;padding:8px 10px;text-align:center;"></div>
+      </div>
+
+      <button id="btn-phone-login" class="gold-btn full-width">
+        Login / Register
+      </button>
+      <button id="btn-guest-login" class="emerald-btn full-width">
+        Play as Guest
+      </button>
+
+      <div class="small-link-row">
+        <a href="./privacy.html" style="align-self:center;">Privacy Policy</a>
+        <a href="./hazari-pro.apk" download="hazari-pro.apk" style="align-self:center;">Download APK</a>
+      </div>
+      <p style="font-size:11px;color:rgba(209,250,229,0.75);">
+        Note: No real money or crypto transactions happen in this game; all balances are virtual/demo only.
+      </p>
+    </div>
+  </section>
+
+  <!-- LOBBY SCREEN -->
+  <section id="screen-lobby" class="screen hidden lobby-screen">
+    <div class="lobby-wrap lobby-has-bottom-nav">
+      <div class="glass-panel lobby-topbar">
+        <div class="row-between">
+          <div class="profile-group" id="lobby-profile-trigger" role="button" tabindex="0">
+            <div class="avatar-gold" id="lobby-avatar">G</div>
+            <div>
+              <div class="profile-name" id="lobby-user-name">Guest Player</div>
+              <div class="profile-sub" id="lobby-user-sub">🇧🇩 Bangladesh • Guest</div>
+            </div>
+          </div>
+          <div class="hud-actions">
+            <button id="lobby-rules-btn" class="icon-circle" title="Game Rules" aria-label="Game Rules">?</button>
+            <button id="lobby-sound-btn" class="icon-circle" title="Sound" aria-label="Sound">🔊</button>
+            <button id="lobby-admin-btn" class="icon-circle hidden" title="Admin Panel" aria-label="Admin Panel">
+              🛡
+              <span id="lobby-admin-badge" class="badge-dot hidden">0</span>
+            </button>
+            <button id="lobby-logout-btn" class="icon-circle danger" title="Log out" aria-label="Log out">⎋</button>
+          </div>
+        </div>
+        <div class="wallet-row">
+          <div id="lobby-usdt-pill" class="wallet-pill"><span class="lbl">USDT:</span> <span id="lobby-usdt">0.00</span></div>
+          <div id="lobby-bdt-pill" class="wallet-pill bdt"><span class="lbl">৳:</span> <span id="lobby-bdt">0</span></div>
+          <button id="lobby-deposit-btn" class="gold-btn">Deposit</button>
+          <button id="lobby-withdraw-btn" class="emerald-btn" style="min-height:48px;padding:10px 16px;">Withdraw</button>
+        </div>
+      </div>
+
+      <!-- ADMIN NOTICE BANNER -->
+      <div id="lobby-notice-banner" class="lobby-notice-banner hidden" role="status" aria-live="polite">
+        <div class="lobby-notice-icon" aria-hidden="true">📢</div>
+        <div class="lobby-notice-body">
+          <div class="lobby-notice-label">NOTICE</div>
+          <div id="lobby-notice-text" class="lobby-notice-text"></div>
+        </div>
+      </div>
+
+      <!-- DAILY LOGIN BONUS CARD -->
+      <div id="lobby-daily-bonus-card" class="daily-bonus-card">
+        <div class="daily-bonus-icon" aria-hidden="true">🎁</div>
+        <div class="daily-bonus-body">
+          <div class="daily-bonus-title-row">
+            <span class="daily-bonus-title">Daily Bonus • ৳1</span>
+            <span id="daily-bonus-streak" class="daily-bonus-streak hidden">1d</span>
+          </div>
+          <div id="daily-bonus-sub" class="daily-bonus-sub">Login with phone to earn ৳1 daily</div>
+        </div>
+        <button id="daily-bonus-claim-btn" class="gold-btn daily-bonus-claim-btn hidden">Claim +৳1</button>
+        <div id="daily-bonus-claimed-badge" class="daily-bonus-claimed-badge hidden">+৳1 ✓</div>
+        <div id="daily-bonus-guest-badge" class="daily-bonus-streak" style="padding:7px 10px;font-size:11px;">Login Only</div>
+      </div>
+
+      <!-- TAB 1: CLASSIC FREE MODE -->
+      <div id="lobby-panel-free" class="lobby-tab-panel">
+        <div class="hazari-hero emerald">
+          <img src="./img_hazari_hero.jpg" alt="হাজারী গেম playing cards" class="hazari-hero-img" />
+          <div class="hazari-hero-scrim"></div>
+          <div class="hazari-hero-content">
+            <span class="hazari-hero-badge">CLASSIC FREE</span>
+            <h2 class="hazari-hero-title">হাজারী গেম</h2>
+            <p class="hazari-hero-sub">1000-Point Card Game</p>
+          </div>
+        </div>
+
+        <article class="glass-panel mode-card emerald">
+          <div class="mode-head">
+            <div class="mode-icon" aria-hidden="true">🤖</div>
+            <div>
+              <div class="mode-title">Free Mode (Bots)</div>
+              <div class="mode-desc">Play a free 1000-point match against 3 smart bots with no deposit required.</div>
+            </div>
+          </div>
+          <button id="btn-start-free" class="emerald-btn full-width">▶ Play Free vs Bots</button>
+        </article>
+
+        <article class="glass-panel mode-card cyan">
+          <div class="mode-head">
+            <div class="mode-icon cyan-icon" aria-hidden="true">🌐</div>
+            <div>
+              <div class="mode-title" style="color:#38bdf8;">Free Online (4 Players)</div>
+              <div class="mode-desc">Browse live open free tables (e.g. 3/4), search players, or auto-match in the Android APK.</div>
+            </div>
+          </div>
+          <a href="./hazari-pro.apk" download="hazari-pro.apk" class="cyan-btn full-width" style="text-decoration:none;">⬇ Play Online in Android App</a>
+        </article>
+
+        <div class="lobby-footer">
+          <p>Note: No real money or crypto transactions happen in this game; all balances are virtual/demo only.</p>
+        </div>
+      </div>
+
+      <!-- TAB 2: BETTING MODE -->
+      <div id="lobby-panel-betting" class="lobby-tab-panel hidden">
+        <div class="hazari-hero gold">
+          <img src="./img_hazari_hero.jpg" alt="হাজারী গেম playing cards" class="hazari-hero-img" />
+          <div class="hazari-hero-scrim"></div>
+          <div class="hazari-hero-content">
+            <span class="hazari-hero-badge">BETTING MODE</span>
+            <h2 class="hazari-hero-title">হাজারী গেম</h2>
+            <p class="hazari-hero-sub">1000-Point Card Game</p>
+          </div>
+        </div>
+
+        <article class="glass-panel mode-card gold">
+          <div class="mode-head">
+            <div class="mode-icon" aria-hidden="true">🏆</div>
+            <div>
+              <div class="mode-title" style="color:var(--gold-light);">Online Betting Mode</div>
+              <div class="mode-desc">Choose a table stake &amp; win the pot minus a ৳10 ($0.08) admin fee per game.</div>
+            </div>
+          </div>
+          <div class="bet-grid">
+            <button class="bet-pill" data-bet="0.25">$0.25 USDT<br><span style="font-size:10px;opacity:0.8;">≈ ৳31</span></button>
+            <button class="bet-pill" data-bet="0.5">$0.50 USDT<br><span style="font-size:10px;opacity:0.8;">≈ ৳63</span></button>
+            <button class="bet-pill active" data-bet="1">$1 USDT<br><span style="font-size:10px;opacity:0.8;">≈ ৳125</span></button>
+            <button class="bet-pill" data-bet="2">$2 USDT<br><span style="font-size:10px;opacity:0.8;">≈ ৳250</span></button>
+          </div>
+          <div class="prize-row">
+            <div>
+              <span>Winner Payout</span>
+              <div id="bet-prize-fee-note" style="font-size:10px;color:var(--emerald-bright);">Pot: $4.00 − ৳10 ($0.08) admin fee</div>
+            </div>
+            <div style="text-align:right;">
+              <strong id="bet-prize-pool">$3.92 USDT</strong>
+              <div id="bet-prize-pool-bdt" style="font-size:11px;color:var(--emerald-soft);">≈ ৳490</div>
+            </div>
+          </div>
+          <button id="btn-start-baji" class="gold-btn full-width">⚡ Join Bet Table</button>
+        </article>
+
+        <div class="lobby-footer">
+          <p>Note: No real money or crypto transactions happen in this game; all balances are virtual/demo only.</p>
+        </div>
+      </div>
+
+      <!-- TAB 3: ACCOUNT -->
+      <div id="lobby-panel-account" class="lobby-tab-panel hidden">
+        <h2 class="section-heading">Player Account</h2>
+
+        <article class="glass-panel account-card">
+          <div class="account-avatar-wrap">
+            <div class="avatar-gold account-avatar-lg" id="account-avatar">G</div>
+            <label for="account-photo-input" class="avatar-edit-badge" title="Change profile photo" aria-label="Change profile photo">📷</label>
+            <input id="account-photo-input" type="file" accept="image/*" class="hidden" />
+          </div>
+          <div class="account-heading">
+            <strong id="account-display-name">Guest Player</strong>
+            <span id="account-display-meta">🇧🇩 Bangladesh • Guest Mode</span>
+          </div>
+          <div class="account-photo-actions">
+            <label for="account-photo-input" class="emerald-btn" style="min-height:44px;padding:8px 16px;font-size:13px;">📷 Change Photo</label>
+            <button id="account-remove-photo-btn" class="outline-btn hidden" style="min-height:44px;padding:8px 14px;font-size:13px;color:var(--urgent-light);">Remove</button>
+          </div>
+
+          <div class="account-field">
+            <label class="field-label" for="account-name-input">Player Name</label>
+            <div class="account-name-row">
+              <input id="account-name-input" class="field-input" type="text" maxlength="32" placeholder="Enter your name" />
+              <button id="account-save-name-btn" class="gold-btn" style="min-height:46px;padding:8px 16px;">Save</button>
+            </div>
+          </div>
+
+          <div class="account-field">
+            <label class="field-label" for="account-country-select">Country / Region</label>
+            <select id="account-country-select" class="field-input">
+              <option value="Bangladesh|🇧🇩">🇧🇩 Bangladesh</option>
+              <option value="India|🇮🇳">🇮🇳 India</option>
+              <option value="Pakistan|🇵🇰">🇵🇰 Pakistan</option>
+              <option value="United States|🇺🇸">🇺🇸 United States</option>
+              <option value="United Kingdom|🇬🇧">🇬🇧 United Kingdom</option>
+              <option value="Saudi Arabia|🇸🇦">🇸🇦 Saudi Arabia</option>
+              <option value="UAE|🇦🇪">🇦🇪 UAE</option>
+              <option value="Malaysia|🇲🇾">🇲🇾 Malaysia</option>
+              <option value="Singapore|🇸🇬">🇸🇬 Singapore</option>
+              <option value="Canada|🇨🇦">🇨🇦 Canada</option>
+              <option value="Australia|🇦🇺">🇦🇺 Australia</option>
+              <option value="Italy|🇮🇹">🇮🇹 Italy</option>
+              <option value="Other|🌍">🌍 Other</option>
+            </select>
+          </div>
+        </article>
+
+        <!-- REFERRAL SYSTEM CARD -->
+        <article class="glass-panel referral-card" id="referral-card">
+          <div class="ref-head">
+            <span class="ref-ico" aria-hidden="true">🎁</span>
+            <div>
+              <div class="ref-title">Refer &amp; Earn ৳5</div>
+              <div class="ref-sub">Friend joins with your code &amp; deposits → you earn ৳5 (≈ $0.04 USDT)</div>
+            </div>
+          </div>
+
+          <div class="referral-code-box">
+            <div>
+              <div class="ref-label">Your Invite Code</div>
+              <div id="my-referral-code" class="ref-code-val">HZ-PLAYER</div>
+            </div>
+            <div class="ref-code-actions">
+              <button id="copy-referral-btn" class="icon-circle" title="Copy invite code" aria-label="Copy invite code">📋</button>
+              <button id="share-referral-btn" class="icon-circle" title="Share invite code" aria-label="Share invite code">📤</button>
+            </div>
+          </div>
+
+          <div class="referral-stats">
+            <div class="ref-stat"><strong id="ref-stat-invited">0</strong><span>Invited</span></div>
+            <div class="ref-stat"><strong id="ref-stat-deposited" style="color:var(--emerald-bright);">0</strong><span>Deposited</span></div>
+            <div class="ref-stat gold"><strong id="ref-stat-earned" style="color:var(--gold-light);">৳0</strong><span>Earned</span></div>
+          </div>
+
+          <div id="referral-apply-wrap" class="account-field">
+            <label class="field-label" for="referral-code-input">Have a friend's invite code?</label>
+            <div class="account-name-row">
+              <input id="referral-code-input" class="field-input" type="text" maxlength="16" placeholder="e.g. HZ-AB12CD" />
+              <button id="apply-referral-btn" class="emerald-btn" style="min-height:46px;padding:8px 16px;">Apply</button>
+            </div>
+          </div>
+          <div id="referral-linked-banner" class="ref-linked-banner hidden"></div>
+
+          <div id="referral-friends-wrap" class="hidden">
+            <div class="ref-label" style="margin-bottom:6px;font-weight:700;">Invited Friends</div>
+            <div id="referral-friends-list" class="ref-friends-list"></div>
+          </div>
+        </article>
+
+        <div class="lobby-footer">
+          <p>
+            <a href="./privacy.html" style="color:var(--gold-light);">Privacy Policy</a> •
+            All balances are virtual/demo only.
+          </p>
+          <button id="account-logout-btn" class="outline-btn full-width">⎋ Log Out</button>
+          <button id="btn-delete-data" class="danger-text-btn">🗑 Delete Data &amp; Account</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom 3-Button Navigation Bar -->
+    <nav class="lobby-bottom-nav" aria-label="Lobby navigation">
+      <button class="lobby-nav-btn active" data-lobby-tab="free" id="nav-tab-free">
+        <span class="nav-ico" aria-hidden="true">🃏</span>
+        <span>Classic Free</span>
+      </button>
+      <button class="lobby-nav-btn" data-lobby-tab="betting" id="nav-tab-betting">
+        <span class="nav-ico" aria-hidden="true">🏆</span>
+        <span>Betting</span>
+      </button>
+      <button class="lobby-nav-btn" data-lobby-tab="account" id="nav-tab-account">
+        <span class="nav-ico" aria-hidden="true">👤</span>
+        <span>Account</span>
+      </button>
+    </nav>
+  </section>
+
+  <!-- GAME TABLE SCREEN -->
+  <section id="screen-game" class="screen hidden">
+    <div class="game-shell">
+      <div class="game-hud">
+        <div class="hud-actions">
+          <button id="game-back-btn" class="icon-circle" title="Back to Lobby" aria-label="Back to Lobby">←</button>
+          <span id="game-round-pill" class="hud-pill">Round 1</span>
+          <span id="game-mode-pill" class="hud-pill">Free Mode (Bots)</span>
+        </div>
+        <div class="hud-actions">
+          <button id="game-chat-btn" class="icon-circle hidden" title="Table Chat" aria-label="Table Chat" style="position:relative;border-color:rgba(253,224,71,0.65);color:var(--gold-light);">
+            💬
+            <span id="game-chat-badge" class="hidden" style="position:absolute;top:-3px;right:-3px;min-width:16px;height:16px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 4px;">0</span>
+          </button>
+          <button id="game-score-btn" class="icon-circle" title="Scoreboard" aria-label="Scoreboard">≡</button>
+          <button id="game-rules-btn" class="icon-circle" title="Rules" aria-label="Rules">?</button>
+          <button id="game-sound-btn" class="icon-circle" title="Sound" aria-label="Sound">🔊</button>
+        </div>
+      </div>
+
+      <div class="table-arena">
+        <!-- Corner square score note button & 2s auto-hiding popup -->
+        <button id="score-note-btn" class="score-note-btn" aria-label="Score Note">
+          <span style="font-size:16px;">📋</span>
+          <span>Note</span>
+        </button>
+        <div id="score-note-popup" class="score-note-popup hidden"></div>
+
+        <div id="seat-top" class="seat-badge"></div>
+
+        <div class="bot-row-middle">
+          <div id="seat-left" class="seat-badge"></div>
+          <div id="center-stage" class="center-stage"></div>
+          <div id="seat-right" class="seat-badge"></div>
+        </div>
+      </div>
+
+      <div class="player-area">
+        <div class="player-controls">
+          <strong id="human-score-label" style="color:var(--gold-light);font-size:14px;">You: 0 / 1000</strong>
+          <span id="order-warning-chip" class="warn-chip hidden">⚠ Place stronger set first</span>
+          <div class="hud-actions">
+            <button id="btn-auto-sort" class="outline-btn" style="min-height:42px;padding:6px 14px;">Sort</button>
+            <button id="btn-ready" class="emerald-btn" style="min-height:42px;padding:6px 16px;">READY</button>
+          </div>
+        </div>
+        <div class="hand-scroll">
+          <div id="hand-groups" class="hand-groups"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="modal-backdrop" class="modal-backdrop hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./engine.js"></script>
+  <script src="./game.js"></script>
+</body>
+</html>

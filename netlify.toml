@@ -1,0 +1,21 @@
+[build]
+  publish = "netlify-site"
+  command = ""
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+
+[[headers]]
+  for = "/*.apk"
+  [headers.values]
+    Content-Type = "application/vnd.android.package-archive"
+    Content-Disposition = "attachment; filename=\"hazari-pro.apk\""
+
+[[redirects]]
+  from = "/privacy"
+  to = "/privacy.html"
+  status = 200

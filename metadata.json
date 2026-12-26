@@ -1,0 +1,6 @@
+{
+  "name": "Hazari Pro",
+  "description": "Hazari Pro - Classic 4-player 1000-point card game with Free Bot mode, real-time online tables, smart sorting, and live showdowns (virtual/demo points only).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
