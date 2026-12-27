@@ -5,12 +5,14 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.data.GameMode
 import com.example.data.GamePhase
 import com.example.data.HazariUiState
+import com.example.game.HazariEngine
 import com.example.game.PlayingCard
 import com.example.game.Rank
 import com.example.game.Suit
 import com.example.viewmodel.HazariViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,37 +40,86 @@ class ReadyPreservesCardOrderTest {
     private fun card(suit: Suit, rank: Rank) =
         PlayingCard(id = "${suit.name}_${rank.name}", suit = suit, rank = rank)
 
+    private fun assertGroupsDescendingAndIntact(original: List<PlayingCard>, ordered: List<PlayingCard>, label: String) {
+        assertEquals("$label: card count must remain 13", 13, ordered.size)
+        assertEquals("$label: exact same 13 cards must remain", original.map { it.id }.toSet(), ordered.map { it.id }.toSet())
+        val g1 = HazariEngine.evaluateGroup(ordered.subList(0, 3))
+        val g2 = HazariEngine.evaluateGroup(ordered.subList(3, 6))
+        val g3 = HazariEngine.evaluateGroup(ordered.subList(6, 9))
+        val g4 = HazariEngine.evaluateGroup(ordered.subList(9, 13))
+        assertTrue("$label: G1 ($g1) must be >= G2 ($g2)", g1 >= g2)
+        assertTrue("$label: G2 ($g2) must be >= G3 ($g3)", g2 >= g3)
+        assertTrue("$label: G3 ($g3) must be >= G4 ($g4)", g3 >= g4)
+    }
+
     @Test
-    fun readyButton_preservesExactCardOrder_inFreeAndBettingModes() {
+    fun readyButton_autoOrdersMatchedGroupsStrongestFirst_fromRightAndMiddle_inFreeAndBettingModes() {
         val vm = ViewModelProvider(composeRule.activity)[HazariViewModel::class.java]
-        // Deliberately place weak cards first and a strong Trio (A-A-A) in the last group
-        // so auto-sorting by strength would definitely reorder them.
-        val intentionalOrder = listOf(
+
+        // Case 1: Strongest Trio (A-A-A) placed on the RIGHT (indices 9..11), Color Run at 6..8, weak cards left
+        val trioOnRight = listOf(
             card(Suit.SPADES, Rank.TWO),
             card(Suit.HEARTS, Rank.THREE),
             card(Suit.CLUBS, Rank.FIVE),
             card(Suit.DIAMONDS, Rank.FOUR),
             card(Suit.SPADES, Rank.SIX),
             card(Suit.HEARTS, Rank.EIGHT),
-            card(Suit.CLUBS, Rank.SEVEN),
-            card(Suit.DIAMONDS, Rank.NINE),
-            card(Suit.SPADES, Rank.TEN),
+            card(Suit.SPADES, Rank.SEVEN),
+            card(Suit.SPADES, Rank.EIGHT),
+            card(Suit.SPADES, Rank.NINE),
             card(Suit.SPADES, Rank.ACE),
             card(Suit.HEARTS, Rank.ACE),
             card(Suit.CLUBS, Rank.ACE),
             card(Suit.DIAMONDS, Rank.KING)
         )
-        val expectedIds = intentionalOrder.map { it.id }
+
+        // Case 2: Matched sets placed in the OFFSET MIDDLE with loose cards on BOTH ends
+        val offsetMiddle = listOf(
+            card(Suit.CLUBS, Rank.TWO),    // loose left
+            card(Suit.DIAMONDS, Rank.FOUR), // loose left
+            card(Suit.HEARTS, Rank.SIX),   // Color Run (6-7-8 Hearts) at 2..4
+            card(Suit.HEARTS, Rank.SEVEN),
+            card(Suit.HEARTS, Rank.EIGHT),
+            card(Suit.SPADES, Rank.JACK),  // Pair of Jacks at 5..7
+            card(Suit.CLUBS, Rank.JACK),
+            card(Suit.DIAMONDS, Rank.THREE),
+            card(Suit.SPADES, Rank.KING),  // Trio of Kings at 8..10
+            card(Suit.HEARTS, Rank.KING),
+            card(Suit.DIAMONDS, Rank.KING),
+            card(Suit.SPADES, Rank.FIVE),  // loose right
+            card(Suit.CLUBS, Rank.NINE)    // loose right
+        )
+
+        val expectedAces = setOf("SPADES_ACE", "HEARTS_ACE", "CLUBS_ACE")
+        val expectedKings = setOf("SPADES_KING", "HEARTS_KING", "DIAMONDS_KING")
+        val expectedSpadeRun = setOf("SPADES_SEVEN", "SPADES_EIGHT", "SPADES_NINE")
+        val expectedHeartRun = setOf("HEARTS_SIX", "HEARTS_SEVEN", "HEARTS_EIGHT")
 
         for (mode in listOf(GameMode.FREE, GameMode.ONLINE_BET)) {
             composeRule.runOnUiThread {
                 vm.startFreeGame()
-                setUnarrangedHumanHand(vm, mode, intentionalOrder)
+                setUnarrangedHumanHand(vm, mode, trioOnRight)
                 vm.onPlayerReady(autoTriggered = false)
             }
             composeRule.waitForIdle()
-            val afterIds = vm.uiState.value.humanSeat!!.cards.map { it.id }
-            assertEquals("Card order must NOT be auto-sorted on READY in $mode", expectedIds, afterIds)
+            val afterRight = vm.uiState.value.humanSeat!!.cards
+            assertGroupsDescendingAndIntact(trioOnRight, afterRight, "Right-$mode")
+            assertEquals("A-A-A trio on right must become Group 1", expectedAces, afterRight.subList(0, 3).map { it.id }.toSet())
+            assertEquals("Spade Color Run must become Group 2", expectedSpadeRun, afterRight.subList(3, 6).map { it.id }.toSet())
+            assertEquals(GamePhase.SHOWDOWN, vm.uiState.value.phase)
+            composeRule.runOnUiThread { vm.leaveGame() }
+            composeRule.waitForIdle()
+
+            composeRule.runOnUiThread {
+                vm.startFreeGame()
+                setUnarrangedHumanHand(vm, mode, offsetMiddle)
+                vm.onPlayerReady(autoTriggered = false)
+            }
+            composeRule.waitForIdle()
+            val afterMiddle = vm.uiState.value.humanSeat!!.cards
+            assertGroupsDescendingAndIntact(offsetMiddle, afterMiddle, "OffsetMiddle-$mode")
+            assertEquals("K-K-K trio in offset middle must become Group 1", expectedKings, afterMiddle.subList(0, 3).map { it.id }.toSet())
+            assertEquals("Heart Color Run in offset middle must become Group 2", expectedHeartRun, afterMiddle.subList(3, 6).map { it.id }.toSet())
             assertEquals(GamePhase.SHOWDOWN, vm.uiState.value.phase)
             composeRule.runOnUiThread { vm.leaveGame() }
             composeRule.waitForIdle()

@@ -1458,9 +1458,9 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                         val handIds = if (uid != null) room.arrangedHands[uid] else null
                         val decoded = handIds?.mapNotNull { cardFromId(it) }
                         if (decoded != null && decoded.size == 13) {
-                            seat.copy(cards = decoded, isReady = true)
+                            seat.copy(cards = HazariEngine.sortContiguousGroupsByStrength(decoded), isReady = true)
                         } else {
-                            seat.copy(isReady = true)
+                            seat.copy(cards = HazariEngine.sortContiguousGroupsByStrength(seat.cards), isReady = true)
                         }
                     }
 
@@ -2197,7 +2197,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
             val roomId = state.activeRoomId ?: return
             if (state.waitingForOnlineReady) return
             val human = state.humanSeat ?: return
-            val orderedCards = human.cards
+            val orderedCards = HazariEngine.sortContiguousGroupsByStrength(human.cards)
             val orderedIds = orderedCards.map { it.id }
 
             sound.playReady()
@@ -2225,7 +2225,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         botReadyJob?.cancel()
 
         val updatedSeats = state.seats.map { seat ->
-            seat.copy(isReady = true)
+            seat.copy(cards = HazariEngine.sortContiguousGroupsByStrength(seat.cards), isReady = true)
         }
         sound.playReady()
         _uiState.update {

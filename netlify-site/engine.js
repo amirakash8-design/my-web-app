@@ -196,41 +196,53 @@
 
   function sortContiguousGroupsByStrength(cards) {
     if (cards.length !== 13) return cards;
-    const partitions = [
-      { three: [[0, 2], [3, 5], [6, 8]], four: [9, 12] },
-      { three: [[4, 6], [7, 9], [10, 12]], four: [0, 3] },
-      { three: [[0, 2], [3, 5], [10, 12]], four: [6, 9] },
-      { three: [[0, 2], [7, 9], [10, 12]], four: [3, 6] },
-    ];
 
     let bestScore = -Infinity;
-    let bestPart = partitions[0];
+    let bestThree = [[0, 2], [3, 5], [6, 8]];
+    let bestFour = [9, 10, 11, 12];
 
-    for (const part of partitions) {
-      const threeEvals = part.three.map(([s, e]) => {
-        const g = cards.slice(s, e + 1);
-        return evaluateThreeCards(g, sumPoints(g));
-      });
-      const fourSlice = cards.slice(part.four[0], part.four[1] + 1);
-      const { bestThree } = splitBestThreeAndSpare(fourSlice);
-      const fourEval = evaluateThreeCards(bestThree, sumPoints(bestThree));
+    for (let a = 0; a <= 4; a++) {
+      for (let b = a + 3; b <= 7; b++) {
+        for (let c = b + 3; c <= 10; c++) {
+          const three = [[a, a + 2], [b, b + 2], [c, c + 2]];
+          const used = new Array(13).fill(false);
+          for (const [s, e] of three) {
+            for (let i = s; i <= e; i++) used[i] = true;
+          }
+          const four = [];
+          for (let i = 0; i < 13; i++) {
+            if (!used[i]) four.push(i);
+          }
 
-      const allSorted = [...threeEvals, fourEval].sort((a, b) => compareHands(b, a));
-      const alreadyWeakestBonus = compareHands(fourEval, allSorted[3]) === 0 ? 1 : 0;
-      const score =
-        comboStrengthScore(allSorted[0], 2000) +
-        comboStrengthScore(allSorted[1], 1000) +
-        comboStrengthScore(allSorted[2], 500) +
-        comboStrengthScore(allSorted[3], 250) +
-        alreadyWeakestBonus;
+          const threeEvals = three.map(([s, e]) => {
+            const g = cards.slice(s, e + 1);
+            return evaluateThreeCards(g, sumPoints(g));
+          });
+          const fourSlice = four.map((i) => cards[i]);
+          const { bestThree: bestFourThree } = splitBestThreeAndSpare(fourSlice);
+          const fourEval = evaluateThreeCards(bestFourThree, sumPoints(bestFourThree));
 
-      if (score > bestScore) {
-        bestScore = score;
-        bestPart = part;
+          const allSorted = [...threeEvals, fourEval].sort((x, y) => compareHands(y, x));
+          const isStandardContiguous = four[3] - four[0] === 3 ? 2 : 0;
+          const alreadyWeakestBonus = compareHands(fourEval, allSorted[3]) === 0 ? 1 : 0;
+          const score =
+            comboStrengthScore(allSorted[0], 2000) +
+            comboStrengthScore(allSorted[1], 1000) +
+            comboStrengthScore(allSorted[2], 500) +
+            comboStrengthScore(allSorted[3], 250) +
+            isStandardContiguous +
+            alreadyWeakestBonus;
+
+          if (score > bestScore) {
+            bestScore = score;
+            bestThree = three;
+            bestFour = four;
+          }
+        }
       }
     }
 
-    let threeGroups = bestPart.three
+    let threeGroups = bestThree
       .map(([s, e]) => {
         const g = cards.slice(s, e + 1);
         return {
@@ -240,7 +252,7 @@
       })
       .sort((a, b) => compareHands(b.eval, a.eval));
 
-    let fourGroup = cards.slice(bestPart.four[0], bestPart.four[1] + 1);
+    let fourGroup = bestFour.map((i) => cards[i]);
     const seen = new Set();
 
     while (true) {
@@ -248,11 +260,11 @@
       if (seen.has(key)) break;
       seen.add(key);
 
-      const { bestThree, spareCard } = splitBestThreeAndSpare(fourGroup);
-      const bestFourEval = evaluateThreeCards(bestThree, sumPoints(bestThree));
+      const { bestThree: bestFourThree, spareCard } = splitBestThreeAndSpare(fourGroup);
+      const bestFourEval = evaluateThreeCards(bestFourThree, sumPoints(bestFourThree));
       if (compareHands(bestFourEval, threeGroups[2].eval) > 0) {
         const updatedFour = [...threeGroups[2].cards, spareCard].sort((a, b) => b.value - a.value);
-        threeGroups[2] = { cards: bestThree, eval: bestFourEval };
+        threeGroups[2] = { cards: bestFourThree, eval: bestFourEval };
         threeGroups.sort((a, b) => compareHands(b.eval, a.eval));
         fourGroup = updatedFour;
       } else {
