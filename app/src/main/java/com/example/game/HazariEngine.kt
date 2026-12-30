@@ -391,11 +391,14 @@ object HazariEngine {
 
     /**
      * Resolves a single showdown group (0..3) across all 4 seats.
-     * Returns winner seat index, evaluated hands, and total trick points.
+     * In Hazari, whoever led this throw plays first (offset 0). On an exact tie,
+     * the player who plays later in clockwise turn order after the leader beats
+     * the leader — so the same winner never keeps winning every tie automatically.
      */
     fun resolveGroupShowdown(
         groupIndex: Int,
-        seats: List<PlayerSeat>
+        seats: List<PlayerSeat>,
+        leadSeatIndex: Int = 0
     ): ShowdownResult {
         val hands = mutableMapOf<Int, List<PlayingCard>>()
         val evals = mutableMapOf<Int, EvaluatedHand>()
@@ -409,12 +412,18 @@ object HazariEngine {
             totalPoints += eval.points
         }
 
+        val normalizedLead = ((leadSeatIndex % 4) + 4) % 4
         val winner = seats.maxWith { a, b ->
             val ea = evals.getValue(a.index)
             val eb = evals.getValue(b.index)
             val cmp = ea.compareTo(eb)
-            // Deterministic tie break: higher seat index order doesn't matter much; prefer human slightly only on exact tie? No, keep fair by index 0..3
-            if (cmp != 0) cmp else b.index.compareTo(a.index)
+            if (cmp != 0) {
+                cmp
+            } else {
+                val offsetA = (a.index - normalizedLead + 4) % 4
+                val offsetB = (b.index - normalizedLead + 4) % 4
+                offsetA.compareTo(offsetB)
+            }
         }
 
         return ShowdownResult(

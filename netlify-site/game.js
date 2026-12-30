@@ -627,7 +627,8 @@
 
     // Player hand & controls
     if (human) {
-      $('human-score-label').textContent = `You: ${E.toBengaliDigits(human.totalScore)} / 1000`;
+      const dealerHtml = state.dealerSeatIndex === human.index ? ' <span class="dealer-badge inline" title="Round Dealer / Leader">D</span>' : '';
+      $('human-score-label').innerHTML = `You: ${E.toBengaliDigits(human.totalScore)} / 1000${dealerHtml}`;
       const warnings = state.phase === 'ARRANGING' ? E.getOrderWarnings(human.cards) : new Set();
       const warnEl = $('order-warning-chip');
       warnEl.classList.toggle('hidden', warnings.size === 0);
@@ -665,10 +666,14 @@
     const el = $(elId);
     if (!el || !seat) return;
     const isWin = state.phase === 'SHOWDOWN' && state.activeShowdown?.winnerSeatIndex === seat.index;
+    const isDealer = state.dealerSeatIndex === seat.index;
     el.className = `seat-badge ${seat.isReady ? 'ready' : ''} ${isWin ? 'winner' : ''}`;
     el.innerHTML = `
       ${seat.isReady ? '<span class="seat-status">READY</span>' : ''}
-      <div class="seat-avatar">${escapeHtml(seat.avatarInitial)}</div>
+      <div class="seat-avatar">
+        ${escapeHtml(seat.avatarInitial)}
+        ${isDealer ? '<span class="dealer-badge" title="Round Dealer / Leader">D</span>' : ''}
+      </div>
       <div class="seat-meta">
         <span class="seat-name">${escapeHtml(seat.name)}</span>
         <span class="seat-score">${E.toBengaliDigits(seat.totalScore)} pts</span>
@@ -681,6 +686,8 @@
     state.gameMode = mode;
     state.tableBet = bet;
     state.roundNumber = 1;
+    state.dealerSeatIndex = 0;
+    state.currentLeadSeat = 0;
     state.roundHistory = [];
     state.championSeatIndex = null;
     state.prizeWon = 0;
@@ -703,10 +710,12 @@
     const hands = E.dealHands();
     state.seats = state.seats.map((seat, i) => ({
       ...seat,
-      cards: seat.isHuman ? E.sortBySuit(hands[i]) : E.autoArrange(hands[i], true),
+      cards: seat.isHuman ? hands[i] : E.autoArrange(hands[i], true),
       isReady: false,
       roundPoints: 0,
     }));
+    state.dealerSeatIndex = (state.roundNumber - 1) % 4;
+    state.currentLeadSeat = state.dealerSeatIndex;
     state.phase = 'ARRANGING';
     state.selectedCardIndex = null;
     state.timeLeft = 100;
@@ -779,6 +788,7 @@
       cards: E.sortContiguousGroupsByStrength(s.cards),
       isReady: true,
     }));
+    state.currentLeadSeat = state.dealerSeatIndex || 0;
     state.selectedCardIndex = null;
     state.phase = 'SHOWDOWN';
     Sound.ready();
@@ -793,9 +803,10 @@
       return;
     }
 
-    const res = E.resolveGroupShowdown(groupIdx, state.seats);
+    const res = E.resolveGroupShowdown(groupIdx, state.seats, state.currentLeadSeat || 0);
     state.activeShowdown = res;
     state.showdownStep = groupIdx;
+    state.currentLeadSeat = res.winnerSeatIndex;
     Sound.win();
     renderGame();
 

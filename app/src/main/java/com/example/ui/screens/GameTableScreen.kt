@@ -269,6 +269,7 @@ fun GameTableScreen(
                             TopOpponentSeatBadge(
                                 seat = seat,
                                 isWinner = state.activeShowdown?.winnerSeatIndex == seat.index,
+                                isDealer = state.dealerSeatIndex == seat.index,
                                 showCardsBack = true,
                                 modifier = Modifier
                                     .padding(top = 0.dp)
@@ -290,6 +291,7 @@ fun GameTableScreen(
                                 OpponentSeatBadge(
                                     seat = seat,
                                     isWinner = state.activeShowdown?.winnerSeatIndex == seat.index,
+                                    isDealer = state.dealerSeatIndex == seat.index,
                                     showCardsBack = !isUltraCompact,
                                     compact = isCompactHeight,
                                     modifier = Modifier
@@ -317,6 +319,7 @@ fun GameTableScreen(
                                 OpponentSeatBadge(
                                     seat = seat,
                                     isWinner = state.activeShowdown?.winnerSeatIndex == seat.index,
+                                    isDealer = state.dealerSeatIndex == seat.index,
                                     showCardsBack = !isUltraCompact,
                                     compact = isCompactHeight,
                                     modifier = Modifier
@@ -332,6 +335,7 @@ fun GameTableScreen(
                             seatTop = seatTop,
                             seatLeft = seatLeft,
                             seatRight = seatRight,
+                            dealerSeatIndex = state.dealerSeatIndex,
                             flyingToWinner = state.flyingToWinner,
                             compactHeight = isCompactHeight,
                             modifier = Modifier
@@ -343,6 +347,7 @@ fun GameTableScreen(
                             TopOpponentSeatBadge(
                                 seat = seat,
                                 isWinner = false,
+                                isDealer = state.dealerSeatIndex == seat.index,
                                 showCardsBack = false,
                                 modifier = Modifier
                                     .padding(top = 0.dp)
@@ -448,21 +453,30 @@ fun GameTableScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(Brush.linearGradient(listOf(GoldLight, GoldMain)))
-                                        .border(1.dp, Color.White, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        human.avatarInitial,
-                                        color = GoldTextDark,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 9.sp,
-                                        lineHeight = 10.sp
-                                    )
+                                Box(modifier = Modifier.size(22.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .align(Alignment.Center)
+                                            .clip(CircleShape)
+                                            .background(Brush.linearGradient(listOf(GoldLight, GoldMain)))
+                                            .border(1.dp, Color.White, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            human.avatarInitial,
+                                            color = GoldTextDark,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.sp,
+                                            lineHeight = 10.sp
+                                        )
+                                    }
+                                    if (state.dealerSeatIndex == human.index) {
+                                        DealerChip(
+                                            compact = true,
+                                            modifier = Modifier.align(Alignment.TopEnd)
+                                        )
+                                    }
                                 }
                                 Text(
                                     text = human.name,
@@ -504,20 +518,29 @@ fun GameTableScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(Brush.linearGradient(listOf(GoldLight, GoldMain)))
-                                        .border(1.5.dp, Color.White, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        human.avatarInitial,
-                                        color = GoldTextDark,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    )
+                                Box(modifier = Modifier.size(38.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .align(Alignment.Center)
+                                            .clip(CircleShape)
+                                            .background(Brush.linearGradient(listOf(GoldLight, GoldMain)))
+                                            .border(1.5.dp, Color.White, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            human.avatarInitial,
+                                            color = GoldTextDark,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                    if (state.dealerSeatIndex == human.index) {
+                                        DealerChip(
+                                            compact = false,
+                                            modifier = Modifier.align(Alignment.TopEnd)
+                                        )
+                                    }
                                 }
                                 Column {
                                     Text(
@@ -664,9 +687,35 @@ private fun OvalEmeraldTableCanvas(modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun DealerChip(
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val size = if (compact) 12.dp else 16.dp
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(listOf(GoldLight, GoldMain)))
+            .border(1.dp, Color.White, CircleShape)
+            .testTag("dealer_badge"),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "D",
+            color = GoldTextDark,
+            fontWeight = FontWeight.Black,
+            fontSize = if (compact) 7.sp else 9.sp,
+            lineHeight = if (compact) 8.sp else 10.sp
+        )
+    }
+}
+
+@Composable
 private fun TopOpponentSeatBadge(
     seat: PlayerSeat,
     isWinner: Boolean,
+    isDealer: Boolean = false,
     showCardsBack: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -693,15 +742,24 @@ private fun TopOpponentSeatBadge(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF1E3A34))
-                    .border(1.2.dp, if (seat.isReady) EmeraldBright else GoldMain, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(seat.avatarInitial, color = GoldLight, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            Box(modifier = Modifier.size(32.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .align(Alignment.Center)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1E3A34))
+                        .border(1.2.dp, if (seat.isReady) EmeraldBright else GoldMain, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(seat.avatarInitial, color = GoldLight, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                }
+                if (isDealer) {
+                    DealerChip(
+                        compact = true,
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    )
+                }
             }
             Column(
                 modifier = Modifier.widthIn(max = 148.dp),
@@ -761,6 +819,7 @@ private fun TopOpponentSeatBadge(
 private fun OpponentSeatBadge(
     seat: PlayerSeat,
     isWinner: Boolean,
+    isDealer: Boolean = false,
     showCardsBack: Boolean,
     compact: Boolean = false,
     modifier: Modifier = Modifier
@@ -791,15 +850,24 @@ private fun OpponentSeatBadge(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(if (compact) 26.dp else 30.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF1E3A34))
-                        .border(1.2.dp, if (seat.isReady) EmeraldBright else GoldMain, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(seat.avatarInitial, color = GoldLight, fontWeight = FontWeight.Bold, fontSize = if (compact) 10.sp else 11.sp)
+                Box(modifier = Modifier.size(if (compact) 30.dp else 34.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (compact) 26.dp else 30.dp)
+                            .align(Alignment.Center)
+                            .clip(CircleShape)
+                            .background(Color(0xFF1E3A34))
+                            .border(1.2.dp, if (seat.isReady) EmeraldBright else GoldMain, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(seat.avatarInitial, color = GoldLight, fontWeight = FontWeight.Bold, fontSize = if (compact) 10.sp else 11.sp)
+                    }
+                    if (isDealer) {
+                        DealerChip(
+                            compact = compact,
+                            modifier = Modifier.align(Alignment.TopEnd)
+                        )
+                    }
                 }
                 Text(
                     text = seat.name,
@@ -929,6 +997,7 @@ private fun ShowdownTableArena(
     seatTop: PlayerSeat?,
     seatLeft: PlayerSeat?,
     seatRight: PlayerSeat?,
+    dealerSeatIndex: Int = 0,
     flyingToWinner: Boolean,
     compactHeight: Boolean = false,
     modifier: Modifier = Modifier
@@ -970,6 +1039,7 @@ private fun ShowdownTableArena(
                 TopOpponentSeatBadge(
                     seat = seat,
                     isWinner = showdown.winnerSeatIndex == seat.index,
+                    isDealer = dealerSeatIndex == seat.index,
                     showCardsBack = false,
                     modifier = Modifier.testTag("seat_badge_top")
                 )
@@ -1009,6 +1079,7 @@ private fun ShowdownTableArena(
                     OpponentSeatBadge(
                         seat = seat,
                         isWinner = showdown.winnerSeatIndex == seat.index,
+                        isDealer = dealerSeatIndex == seat.index,
                         showCardsBack = false,
                         compact = true,
                         modifier = Modifier.testTag("seat_badge_left")
@@ -1105,6 +1176,7 @@ private fun ShowdownTableArena(
                     OpponentSeatBadge(
                         seat = seat,
                         isWinner = showdown.winnerSeatIndex == seat.index,
+                        isDealer = dealerSeatIndex == seat.index,
                         showCardsBack = false,
                         compact = true,
                         modifier = Modifier.testTag("seat_badge_right")

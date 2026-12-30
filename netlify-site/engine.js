@@ -360,7 +360,7 @@
     });
   }
 
-  function resolveGroupShowdown(groupIndex, seats) {
+  function resolveGroupShowdown(groupIndex, seats, leadSeatIndex = 0) {
     const [start, end] = GROUP_RANGES[groupIndex];
     const handsBySeat = {};
     const evalsBySeat = {};
@@ -374,12 +374,16 @@
       totalTrickPoints += ev.points;
     }
 
+    const normLead = ((leadSeatIndex % 4) + 4) % 4;
     let winner = seats[0];
+    let winnerOffset = (winner.index - normLead + 4) % 4;
     for (let i = 1; i < seats.length; i++) {
       const cand = seats[i];
+      const candOffset = (cand.index - normLead + 4) % 4;
       const cmp = compareHands(evalsBySeat[cand.index], evalsBySeat[winner.index]);
-      if (cmp > 0 || (cmp === 0 && cand.index < winner.index)) {
+      if (cmp > 0 || (cmp === 0 && candOffset > winnerOffset)) {
         winner = cand;
+        winnerOffset = candOffset;
       }
     }
 

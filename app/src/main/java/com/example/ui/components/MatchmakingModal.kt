@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +68,8 @@ fun MatchmakingModal(
     room: ProRoom?,
     isLoading: Boolean,
     errorMessage: String?,
+    botFillCountdownSeconds: Int = 0,
+    onPlayWithBotsNow: () -> Unit = {},
     onCancel: () -> Unit,
     onRetry: () -> Unit
 ) {
@@ -229,6 +232,71 @@ fun MatchmakingModal(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+
+                if (errorMessage == null && room != null && room.status == "waiting" && playerCount < 4) {
+                    if (botFillCountdownSeconds > 0) {
+                        val urgent = botFillCountdownSeconds <= 5
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (urgent) GoldMain.copy(alpha = 0.22f) else Color(0x550C3A2C),
+                            border = BorderStroke(
+                                1.dp,
+                                if (urgent) GoldLight.copy(alpha = 0.75f) else EmeraldBright.copy(alpha = 0.55f)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.SmartToy,
+                                    contentDescription = null,
+                                    tint = if (urgent) GoldLight else EmeraldBright,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Auto-starting with bots in ${botFillCountdownSeconds}s",
+                                    color = if (urgent) GoldLight else EmeraldSoftText,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.testTag("bot_fill_countdown_text")
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (room.roomType == "bet") GoldMain.copy(alpha = 0.28f) else EmeraldBright.copy(alpha = 0.22f),
+                        border = BorderStroke(1.2.dp, if (room.roomType == "bet") GoldLight.copy(alpha = 0.8f) else EmeraldBright),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onPlayWithBotsNow)
+                            .testTag("play_with_bots_now_button")
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.SmartToy,
+                                contentDescription = null,
+                                tint = if (room.roomType == "bet") GoldLight else EmeraldBright,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.size(6.dp))
+                            Text(
+                                text = "Play with Bots Now",
+                                color = if (room.roomType == "bet") GoldLight else TextWhite,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
                         }
                     }
                 }

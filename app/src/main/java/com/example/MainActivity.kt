@@ -255,6 +255,8 @@ fun HazariApp(viewModel: HazariViewModel = viewModel()) {
                 room = state.matchmakingRoom,
                 isLoading = state.isMatchmakingLoading,
                 errorMessage = state.matchmakingError,
+                botFillCountdownSeconds = state.botFillCountdownSeconds,
+                onPlayWithBotsNow = viewModel::startBotMatchFromWaitingRoom,
                 onCancel = viewModel::cancelMatchmaking,
                 onRetry = {
                     if (state.activeBetStakeReserved > 0.0 || state.matchmakingRoom?.roomType == "bet") {

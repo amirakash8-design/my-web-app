@@ -5,6 +5,9 @@ on:
   push:
     branches: [ "main" ]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,14 +28,29 @@ jobs:
             echo "debug.keystore.base64 not found. Generating a new one..."
             keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
             echo "Generated new debug.keystore"
-          keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android
+            keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android
           fi
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
       - name: Build Debug APK
         run: ./gradlew assembleDebug
-      - name: Upload APK
+      - name: Prepare APK for Release
+        run: cp app/build/outputs/apk/debug/app-debug.apk hazari-pro.apk
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: hazari-pro.apk
+      - name: Publish Latest APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest"
+          TITLE="Hazari Pro Latest APK"
+          NOTES="Latest auto-built Android APK for Hazari Pro (commit ${GITHUB_SHA::7})."
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" hazari-pro.apk -R "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES" --latest
+          else
+            gh release create "$TAG" hazari-pro.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES" --latest
+          fi

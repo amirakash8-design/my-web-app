@@ -78,6 +78,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
     private var toastJob: Job? = null
     private var roundAutoAdvanceJob: Job? = null
     private var scoreNoteJob: Job? = null
+    private var botFillJob: Job? = null
 
     private var seenChatMessageIds = mutableSetOf<String>()
     private var initialChatLoaded = false
@@ -85,6 +86,12 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
     private var activeOnlineRoundKey: String? = null
     private var showdownStartedForRoundKey: String? = null
     private var pendingOpenBetTables: Boolean = false
+    private var lastWaitingPlayerCount: Int = 0
+
+    companion object {
+        const val BOT_FILL_WAIT_SECONDS = 60
+        const val BOT_FILL_MIN_EXTEND_SECONDS = 15
+    }
 
     init {
         val savedUser = runCatching { storage.loadUser() }.getOrNull()
@@ -1362,10 +1369,12 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         if (room.status == "waiting") {
+            ensureBotFillCountdownStarted(room)
             return
         }
 
         if (room.status == "playing" && room.playerUids.size == 4 && room.dealtDeck.size == 52) {
+            cancelBotFillCountdown()
             val roundKey = "${room.id}_r${room.roundNumber}"
             val orderedUids = rotateUidsForLocalSeatZero(room.playerUids, myUid)
             val seatToUid = orderedUids.mapIndexed { seatIdx, uid -> seatIdx to uid }.toMap()
@@ -1378,11 +1387,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 val seats = orderedUids.mapIndexed { seatIdx, uid ->
                     val deckSliceIndex = room.playerUids.indexOf(uid).coerceIn(0, 3)
                     val cardIds = room.dealtDeck.subList(deckSliceIndex * 13, deckSliceIndex * 13 + 13)
-                    val cards = cardIds.mapNotNull { cardFromId(it) }.let { list ->
-                        if (uid == myUid) {
-                            list.sortedWith(compareBy({ it.suit.ordinal }, { -it.rank.value }))
-                        } else list
-                    }
+                    val cards = cardIds.mapNotNull { cardFromId(it) }
                     val pName = room.playerNames[uid] ?: "Player"
                     val pInit = room.playerInitials[uid] ?: pName.take(1)
                     val score = (room.scores[uid] ?: 0L).toInt()
@@ -1398,6 +1403,8 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
 
+                val canonicalDealerUid = room.playerUids[(room.roundNumber.toInt() - 1).mod(room.playerUids.size)]
+                val onlineDealerSeat = orderedUids.indexOf(canonicalDealerUid).coerceAtLeast(0)
                 sound.playReady()
                 val isBetRoom = room.roomType == "bet" && room.betUsdt > 0.0
                 _uiState.update {
@@ -1415,6 +1422,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                         showScoreNote = false,
                         roundSummaryCountdownSeconds = 0,
                         roundNumber = room.roundNumber.toInt(),
+                        dealerSeatIndex = onlineDealerSeat,
                         phase = GamePhase.ARRANGING,
                         seats = seats,
                         selectedCardIndex = null,
@@ -1526,10 +1534,112 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         return playerUids.subList(myIdx, playerUids.size) + playerUids.subList(0, myIdx)
     }
 
+    private fun ensureBotFillCountdownStarted(room: ProRoom) {
+        val currentCount = room.playerUids.size
+        if (currentCount >= 4) {
+            cancelBotFillCountdown()
+            return
+        }
+        val state = _uiState.value
+        if (!state.showMatchmakingModal || state.matchmakingError != null) return
+
+        // If another real player joined while counting down, give them a brief fair window to fill to 4.
+        if (botFillJob?.isActive == true) {
+            if (currentCount > lastWaitingPlayerCount) {
+                lastWaitingPlayerCount = currentCount
+                if (_uiState.value.botFillCountdownSeconds < BOT_FILL_MIN_EXTEND_SECONDS) {
+                    _uiState.update { it.copy(botFillCountdownSeconds = BOT_FILL_MIN_EXTEND_SECONDS) }
+                }
+            }
+            return
+        }
+
+        lastWaitingPlayerCount = currentCount
+        _uiState.update { it.copy(botFillCountdownSeconds = BOT_FILL_WAIT_SECONDS) }
+        botFillJob = viewModelScope.launch {
+            while (_uiState.value.botFillCountdownSeconds > 0) {
+                delay(1000L)
+                val curr = _uiState.value
+                if (!curr.showMatchmakingModal || curr.matchmakingError != null) {
+                    return@launch
+                }
+                val r = curr.matchmakingRoom
+                if (r != null && (r.status != "waiting" || r.playerUids.size >= 4)) {
+                    return@launch
+                }
+                _uiState.update {
+                    it.copy(botFillCountdownSeconds = (it.botFillCountdownSeconds - 1).coerceAtLeast(0))
+                }
+            }
+            val finalState = _uiState.value
+            val finalRoom = finalState.matchmakingRoom
+            if (finalState.showMatchmakingModal &&
+                finalState.matchmakingError == null &&
+                (finalRoom == null || (finalRoom.status == "waiting" && finalRoom.playerUids.size < 4))
+            ) {
+                startBotMatchFromWaitingRoom()
+            }
+        }
+    }
+
+    private fun cancelBotFillCountdown() {
+        botFillJob?.cancel()
+        botFillJob = null
+        lastWaitingPlayerCount = 0
+        if (_uiState.value.botFillCountdownSeconds != 0) {
+            _uiState.update { it.copy(botFillCountdownSeconds = 0) }
+        }
+    }
+
+    fun startBotMatchFromWaitingRoom() {
+        val state = _uiState.value
+        if (!state.showMatchmakingModal && state.matchmakingRoom == null) return
+        val room = state.matchmakingRoom
+        val roomId = state.activeRoomId
+        val reserved = state.activeBetStakeReserved
+        val realCount = room?.playerUids?.size ?: 1
+        val isBet = room?.roomType == "bet" || reserved > 0.0
+        val stakeUsdt = if (isBet) {
+            if (reserved > 0.0) reserved else (room?.betUsdt?.takeIf { it > 0.0 } ?: state.selectedBetUsdt)
+        } else 0.0
+        val repo = matchmakingRepo
+
+        cancelAllRoomAndGameJobs()
+
+        _uiState.update {
+            it.copy(
+                showMatchmakingModal = false,
+                isMatchmakingLoading = false,
+                matchmakingError = null,
+                matchmakingRoom = null,
+                activeRoomId = null,
+                botFillCountdownSeconds = 0,
+                // Stake stays committed to the bot-filled betting match (prevent double-refund)
+                activeBetStakeReserved = 0.0
+            )
+        }
+
+        if (roomId != null && repo != null) {
+            viewModelScope.launch {
+                repo.leaveWaitingRoom(roomId)
+            }
+        }
+
+        val mode = if (isBet) GameMode.ONLINE_BET else GameMode.FREE
+        startLocalMatch(mode = mode, betUsdt = stakeUsdt)
+        val toast = if (realCount <= 1) {
+            "No other real players found — starting match with bots!"
+        } else {
+            "Only $realCount/4 players found — filling remaining seats with bots!"
+        }
+        showToast(toast)
+    }
+
     fun cancelMatchmaking() {
         val roomId = _uiState.value.activeRoomId
         val reserved = _uiState.value.activeBetStakeReserved
         val repo = matchmakingRepo
+        cancelBotFillCountdown()
         roomObserverJob?.cancel()
         roomObserverJob = null
         activeOnlineRoundKey = null
@@ -1554,7 +1664,8 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 matchmakingError = null,
                 matchmakingRoom = null,
                 activeRoomId = null,
-                activeBetStakeReserved = 0.0
+                activeBetStakeReserved = 0.0,
+                botFillCountdownSeconds = 0
             )
         }
 
@@ -1889,7 +2000,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         val dealtSeats = initialSeats.mapIndexed { idx, seat ->
             val rawCards = hands[idx]
             val finalCards = if (seat.isHuman) {
-                rawCards.sortedWith(compareBy({ it.suit.ordinal }, { -it.rank.value }))
+                rawCards
             } else {
                 runCatching { HazariEngine.autoArrange(rawCards, slightVariation = true) }.getOrDefault(rawCards)
             }
@@ -1908,6 +2019,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 waitingForOnlineReady = false,
                 tableBetUsdt = betUsdt,
                 roundNumber = 1,
+                dealerSeatIndex = 0,
                 roundHistory = emptyList(),
                 phase = GamePhase.ARRANGING,
                 seats = dealtSeats,
@@ -2039,7 +2151,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         val dealtSeats = existingSeats.mapIndexed { idx, seat ->
             val rawCards = hands[idx]
             val finalCards = if (seat.isHuman) {
-                rawCards.sortedWith(compareBy({ it.suit.ordinal }, { -it.rank.value }))
+                rawCards
             } else {
                 HazariEngine.autoArrange(rawCards, slightVariation = true)
             }
@@ -2052,6 +2164,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 roundNumber = roundNumber,
+                dealerSeatIndex = (roundNumber - 1).mod(4),
                 phase = GamePhase.ARRANGING,
                 seats = dealtSeats,
                 selectedCardIndex = null,
@@ -2243,10 +2356,11 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
         showdownJob?.cancel()
         showdownJob = viewModelScope.launch {
             var workingSeats = seatsAtStart
+            var currentLeadSeat = _uiState.value.dealerSeatIndex
             val roundPointsMap = mutableMapOf(0 to 0, 1 to 0, 2 to 0, 3 to 0)
 
             for (groupIdx in 0..3) {
-                val result = HazariEngine.resolveGroupShowdown(groupIdx, workingSeats)
+                val result = HazariEngine.resolveGroupShowdown(groupIdx, workingSeats, currentLeadSeat)
                 _uiState.update {
                     it.copy(
                         activeShowdown = result,
@@ -2262,6 +2376,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
 
                 roundPointsMap[result.winnerSeatIndex] =
                     (roundPointsMap[result.winnerSeatIndex] ?: 0) + result.totalTrickPoints
+                currentLeadSeat = result.winnerSeatIndex
 
                 workingSeats = workingSeats.map { seat ->
                     if (seat.index == result.winnerSeatIndex) {
@@ -2356,6 +2471,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
                 roundSummaryCountdownSeconds = 0,
                 showRulesModal = false,
                 showMatchmakingModal = false,
+                botFillCountdownSeconds = 0,
                 activeRoomId = null,
                 matchmakingRoom = null,
                 waitingForOnlineReady = false,
@@ -2391,6 +2507,7 @@ class HazariViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun cancelAllRoomAndGameJobs() {
         cancelGameJobs()
+        cancelBotFillCountdown()
         roomObserverJob?.cancel()
         roomObserverJob = null
         roomChatObserverJob?.cancel()

@@ -3,6 +3,9 @@ name: Deploy Hazari Pro Web to GitHub Pages
 on:
   push:
     branches: ["main"]
+  workflow_run:
+    workflows: ["Build Android APK"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +19,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -23,6 +27,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Include Latest APK in Website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download latest -R "$GITHUB_REPOSITORY" -p hazari-pro.apk -D netlify-site --clobber; then
+            echo "Embedded hazari-pro.apk from latest GitHub Release:"
+            ls -lh netlify-site/hazari-pro.apk
+          else
+            echo "::warning::No 'latest' GitHub Release APK found yet. Pointing Download APK links to GitHub Releases URL."
+            RELEASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/hazari-pro.apk"
+            sed -i "s|\./hazari-pro\.apk|${RELEASE_URL}|g" netlify-site/index.html netlify-site/game.js
+          fi
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload static site artifact
