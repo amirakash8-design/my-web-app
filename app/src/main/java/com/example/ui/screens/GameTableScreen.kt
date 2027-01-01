@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -88,6 +89,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import com.example.data.GameMode
 import com.example.data.GamePhase
@@ -99,6 +102,7 @@ import com.example.game.PlayerSeat
 import com.example.game.PlayingCard
 import com.example.game.ShowdownResult
 import com.example.ui.components.CardBackView
+import com.example.ui.components.GlassPanel
 import com.example.ui.components.HudCircleIconButton
 import com.example.ui.components.PlayingCardView
 import com.example.ui.components.ReadyPillButton
@@ -116,6 +120,7 @@ import com.example.ui.theme.GoldGlow
 import com.example.ui.theme.GoldLight
 import com.example.ui.theme.GoldMain
 import com.example.ui.theme.GoldTextDark
+import com.example.ui.theme.ModalEmerald
 import com.example.ui.theme.TextWhite
 import com.example.ui.theme.UrgentRed
 import com.example.ui.theme.UrgentRedLight
@@ -136,7 +141,16 @@ fun GameTableScreen(
     onDismissScoreNote: () -> Unit = {},
     onOpenChat: () -> Unit = {}
 ) {
-    BackHandler { onBackToLobby() }
+    var showLeaveConfirm by remember { mutableStateOf(false) }
+    val requestLeave: () -> Unit = {
+        if (state.phase == GamePhase.MATCH_OVER) {
+            onBackToLobby()
+        } else {
+            showLeaveConfirm = true
+        }
+    }
+
+    BackHandler { requestLeave() }
 
     val human = state.humanSeat
     val seatLeft = state.seats.firstOrNull { it.index == 1 }
@@ -169,7 +183,7 @@ fun GameTableScreen(
                     HudCircleIconButton(
                         icon = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back to Lobby",
-                        onClick = onBackToLobby,
+                        onClick = requestLeave,
                         testTag = "game_back_button"
                     )
                     Surface(
@@ -627,6 +641,129 @@ fun GameTableScreen(
                             .fillMaxWidth()
                             .widthIn(max = 680.dp)
                     )
+                }
+            }
+        }
+    }
+
+    if (showLeaveConfirm && state.phase != GamePhase.MATCH_OVER) {
+        LeaveGameConfirmDialog(
+            isBetMatch = state.gameMode == GameMode.ONLINE_BET && state.tableBetUsdt > 0.0,
+            betStakeUsdt = state.tableBetUsdt,
+            onStay = { showLeaveConfirm = false },
+            onConfirmLeave = {
+                showLeaveConfirm = false
+                onBackToLobby()
+            }
+        )
+    }
+}
+
+@Composable
+private fun LeaveGameConfirmDialog(
+    isBetMatch: Boolean,
+    betStakeUsdt: Double,
+    onStay: () -> Unit,
+    onConfirmLeave: () -> Unit
+) {
+    val accentColor = if (isBetMatch) UrgentRedLight else GoldMain
+    Dialog(
+        onDismissRequest = onStay,
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true)
+    ) {
+        GlassPanel(
+            backgroundColor = ModalEmerald,
+            borderColor = accentColor.copy(alpha = 0.75f),
+            cornerRadius = 24,
+            contentPadding = PaddingValues(20.dp),
+            modifier = Modifier.testTag("leave_game_dialog")
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.18f))
+                        .border(1.5.dp, accentColor.copy(alpha = 0.7f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = "Warning",
+                        tint = accentColor,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+                Text(
+                    text = "Leave Game?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = GoldLight,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = if (isBetMatch) {
+                        "Are you sure you want to leave this match? Your bet stake of $${formatUsdt(betStakeUsdt)} USDT will not be refunded."
+                    } else {
+                        "Are you sure you want to leave this match? Your current game progress will be lost."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = EmeraldSoftText.copy(alpha = 0.95f),
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0x66000000),
+                        border = BorderStroke(1.dp, EmeraldBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onStay)
+                            .testTag("cancel_leave_game_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "Stay in Game",
+                                color = TextWhite,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xCCDC2626),
+                        border = BorderStroke(1.dp, UrgentRedLight.copy(alpha = 0.85f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onConfirmLeave)
+                            .testTag("confirm_leave_game_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "Leave Game",
+                                color = TextWhite,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }

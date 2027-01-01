@@ -125,4 +125,63 @@ class ReadyPreservesCardOrderTest {
             composeRule.waitForIdle()
         }
     }
+
+    @Test
+    fun fourColorSets_stayIntact_andFourthGroupShowsSameSuitCardsTogetherFirst() {
+        // Arrange 4 Color sets in standard [3,3,3,4] even with matching ranks across boundaries (9♠, 9♥, 9♣!)
+        val fourColors = listOf(
+            card(Suit.SPADES, Rank.ACE),
+            card(Suit.SPADES, Rank.TEN),
+            card(Suit.SPADES, Rank.NINE),
+            card(Suit.HEARTS, Rank.NINE),
+            card(Suit.HEARTS, Rank.EIGHT),
+            card(Suit.HEARTS, Rank.FIVE),
+            card(Suit.CLUBS, Rank.NINE),
+            card(Suit.CLUBS, Rank.SEVEN),
+            card(Suit.CLUBS, Rank.THREE),
+            card(Suit.DIAMONDS, Rank.JACK),
+            card(Suit.DIAMONDS, Rank.SIX),
+            card(Suit.DIAMONDS, Rank.FOUR),
+            card(Suit.DIAMONDS, Rank.TWO)
+        )
+
+        val ordered = HazariEngine.sortContiguousGroupsByStrength(fourColors)
+        assertEquals(13, ordered.size)
+        // Group 1, 2, 3 must each remain pure single-suit Colors (boundary 9s must NOT be ripped into a Trio!)
+        assertEquals(1, ordered.subList(0, 3).map { it.suit }.toSet().size)
+        assertEquals(1, ordered.subList(3, 6).map { it.suit }.toSet().size)
+        assertEquals(1, ordered.subList(6, 9).map { it.suit }.toSet().size)
+        // Group 4 must have its 3 matching Clubs together FIRST, odd Diamond LAST
+        val g4 = ordered.subList(9, 13)
+        assertEquals(
+            "First 3 cards of Group 4 must all share the same suit",
+            1,
+            g4.subList(0, 3).map { it.suit }.toSet().size
+        )
+
+        // Direct test: 2 Clubs, odd Diamond in MIDDLE, 1 Club at END -> must reorder to 3 Clubs FIRST, Diamond LAST
+        val mixedFour = listOf(
+            card(Suit.CLUBS, Rank.JACK),
+            card(Suit.DIAMONDS, Rank.NINE),
+            card(Suit.CLUBS, Rank.SEVEN),
+            card(Suit.CLUBS, Rank.THREE)
+        )
+        val displayFour = HazariEngine.orderFourCardsForDisplay(mixedFour)
+        assertEquals(listOf(Suit.CLUBS, Suit.CLUBS, Suit.CLUBS, Suit.DIAMONDS), displayFour.map { it.suit })
+        assertEquals(listOf("CLUBS_JACK", "CLUBS_SEVEN", "CLUBS_THREE", "DIAMONDS_NINE"), displayFour.map { it.id })
+
+        // Verify resolveGroupShowdown also returns Group 4 ordered with 3 matching cards FIRST, odd card LAST
+        val seat = com.example.game.PlayerSeat(
+            index = 0,
+            name = "You",
+            isHuman = true,
+            cards = List(9) { i -> card(Suit.SPADES, Rank.TWO) .copy(id = "pad_$i") } + mixedFour,
+            avatarInitial = "Y"
+        )
+        val res = HazariEngine.resolveGroupShowdown(groupIndex = 3, seats = listOf(seat), leadSeatIndex = 0)
+        assertEquals(
+            listOf(Suit.CLUBS, Suit.CLUBS, Suit.CLUBS, Suit.DIAMONDS),
+            res.handsBySeat.getValue(0).map { it.suit }
+        )
+    }
 }

@@ -2214,12 +2214,37 @@
   const gameChatBtn = $('game-chat-btn');
   if (gameChatBtn) gameChatBtn.onclick = () => openRoomChatModal();
 
-  $('game-back-btn').onclick = () => {
+  function leaveGameToLobby() {
     clearGameTimers();
     state.chatModalOpen = false;
     state.unreadChatCount = 0;
     closeModal();
     showScreen('LOBBY');
+  }
+
+  function openLeaveGameConfirmModal() {
+    const isBetMatch = state.gameMode === 'ONLINE_BET' && state.tableBet > 0;
+    const msg = isBetMatch
+      ? `Are you sure you want to leave this match? Your bet stake of $${state.tableBet.toFixed(2)} USDT will not be refunded.`
+      : 'Are you sure you want to leave this match? Your current game progress will be lost.';
+    openModal(`
+      <div class="modal-title" style="color:${isBetMatch ? '#fca5a5' : 'var(--gold-light)'};">Leave Game?</div>
+      <p style="font-size:14px;color:var(--emerald-soft);text-align:center;line-height:1.45;">${msg}</p>
+      <div class="tab-row">
+        <button class="outline-btn" id="cancel-leave-game-btn" style="min-height:48px;">Stay in Game</button>
+        <button class="gold-btn" style="background:linear-gradient(135deg,#ef4444,#b91c1c);color:#fff;min-height:48px;" id="confirm-leave-game-btn">Leave Game</button>
+      </div>
+    `);
+    $('cancel-leave-game-btn').onclick = () => closeModal();
+    $('confirm-leave-game-btn').onclick = leaveGameToLobby;
+  }
+
+  $('game-back-btn').onclick = () => {
+    if (state.phase === 'MATCH_OVER') {
+      leaveGameToLobby();
+    } else {
+      openLeaveGameConfirmModal();
+    }
   };
   $('game-sound-btn').onclick = () => {
     state.soundEnabled = !state.soundEnabled;

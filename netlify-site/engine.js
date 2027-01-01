@@ -194,49 +194,96 @@
     return { bestThree, spareCard: bestSpare };
   }
 
+  function orderFourCardsForDisplay(fourCards) {
+    if (fourCards.length !== 4) return fourCards;
+    const { bestThree, spareCard } = splitBestThreeAndSpare(fourCards);
+    return [...bestThree, spareCard];
+  }
+
   function sortContiguousGroupsByStrength(cards) {
     if (cards.length !== 13) return cards;
 
-    let bestScore = -Infinity;
-    let bestThree = [[0, 2], [3, 5], [6, 8]];
-    let bestFour = [9, 10, 11, 12];
+    const standardPartitions = [
+      { three: [[0, 2], [3, 5], [6, 8]], four: [9, 10, 11, 12] },
+      { three: [[4, 6], [7, 9], [10, 12]], four: [0, 1, 2, 3] },
+      { three: [[0, 2], [3, 5], [10, 12]], four: [6, 7, 8, 9] },
+      { three: [[0, 2], [7, 9], [10, 12]], four: [3, 4, 5, 6] },
+    ];
 
-    for (let a = 0; a <= 4; a++) {
-      for (let b = a + 3; b <= 7; b++) {
-        for (let c = b + 3; c <= 10; c++) {
-          const three = [[a, a + 2], [b, b + 2], [c, c + 2]];
-          const used = new Array(13).fill(false);
-          for (const [s, e] of three) {
-            for (let i = s; i <= e; i++) used[i] = true;
-          }
-          const four = [];
-          for (let i = 0; i < 13; i++) {
-            if (!used[i]) four.push(i);
-          }
+    let bestThree = standardPartitions[0].three;
+    let bestFour = standardPartitions[0].four;
+    let foundFullStandard = false;
+    let bestStdScore = -Infinity;
 
-          const threeEvals = three.map(([s, e]) => {
-            const g = cards.slice(s, e + 1);
-            return evaluateThreeCards(g, sumPoints(g));
-          });
-          const fourSlice = four.map((i) => cards[i]);
-          const { bestThree: bestFourThree } = splitBestThreeAndSpare(fourSlice);
-          const fourEval = evaluateThreeCards(bestFourThree, sumPoints(bestFourThree));
+    for (const part of standardPartitions) {
+      const threeEvals = part.three.map(([s, e]) => {
+        const g = cards.slice(s, e + 1);
+        return evaluateThreeCards(g, sumPoints(g));
+      });
+      const fourSlice = part.four.map((i) => cards[i]);
+      const { bestThree: bestFourThree } = splitBestThreeAndSpare(fourSlice);
+      const fourEval = evaluateThreeCards(bestFourThree, sumPoints(bestFourThree));
+      const allFourColors =
+        threeEvals.every((ev) => ev.type.priority === HAND_TYPES.COLOR.priority) &&
+        fourEval.type.priority === HAND_TYPES.COLOR.priority;
 
-          const allSorted = [...threeEvals, fourEval].sort((x, y) => compareHands(y, x));
-          const isStandardContiguous = four[3] - four[0] === 3 ? 2 : 0;
-          const alreadyWeakestBonus = compareHands(fourEval, allSorted[3]) === 0 ? 1 : 0;
-          const score =
-            comboStrengthScore(allSorted[0], 2000) +
-            comboStrengthScore(allSorted[1], 1000) +
-            comboStrengthScore(allSorted[2], 500) +
-            comboStrengthScore(allSorted[3], 250) +
-            isStandardContiguous +
-            alreadyWeakestBonus;
+      if (allFourColors) {
+        const allSorted = [...threeEvals, fourEval].sort((x, y) => compareHands(y, x));
+        const alreadyWeakestBonus = compareHands(fourEval, allSorted[3]) === 0 ? 1 : 0;
+        const score =
+          comboStrengthScore(allSorted[0], 2000) +
+          comboStrengthScore(allSorted[1], 1000) +
+          comboStrengthScore(allSorted[2], 500) +
+          comboStrengthScore(allSorted[3], 250) +
+          alreadyWeakestBonus;
+        if (!foundFullStandard || score > bestStdScore) {
+          foundFullStandard = true;
+          bestStdScore = score;
+          bestThree = part.three;
+          bestFour = part.four;
+        }
+      }
+    }
 
-          if (score > bestScore) {
-            bestScore = score;
-            bestThree = three;
-            bestFour = four;
+    if (!foundFullStandard) {
+      let bestScore = -Infinity;
+      for (let a = 0; a <= 4; a++) {
+        for (let b = a + 3; b <= 7; b++) {
+          for (let c = b + 3; c <= 10; c++) {
+            const three = [[a, a + 2], [b, b + 2], [c, c + 2]];
+            const used = new Array(13).fill(false);
+            for (const [s, e] of three) {
+              for (let i = s; i <= e; i++) used[i] = true;
+            }
+            const four = [];
+            for (let i = 0; i < 13; i++) {
+              if (!used[i]) four.push(i);
+            }
+
+            const threeEvals = three.map(([s, e]) => {
+              const g = cards.slice(s, e + 1);
+              return evaluateThreeCards(g, sumPoints(g));
+            });
+            const fourSlice = four.map((i) => cards[i]);
+            const { bestThree: bestFourThree } = splitBestThreeAndSpare(fourSlice);
+            const fourEval = evaluateThreeCards(bestFourThree, sumPoints(bestFourThree));
+
+            const allSorted = [...threeEvals, fourEval].sort((x, y) => compareHands(y, x));
+            const isStandardContiguous = four[3] - four[0] === 3 ? 2 : 0;
+            const alreadyWeakestBonus = compareHands(fourEval, allSorted[3]) === 0 ? 1 : 0;
+            const score =
+              comboStrengthScore(allSorted[0], 2000) +
+              comboStrengthScore(allSorted[1], 1000) +
+              comboStrengthScore(allSorted[2], 500) +
+              comboStrengthScore(allSorted[3], 250) +
+              isStandardContiguous +
+              alreadyWeakestBonus;
+
+            if (score > bestScore) {
+              bestScore = score;
+              bestThree = three;
+              bestFour = four;
+            }
           }
         }
       }
@@ -252,7 +299,7 @@
       })
       .sort((a, b) => compareHands(b.eval, a.eval));
 
-    let fourGroup = bestFour.map((i) => cards[i]);
+    let fourGroup = orderFourCardsForDisplay(bestFour.map((i) => cards[i]));
     const seen = new Set();
 
     while (true) {
@@ -263,7 +310,7 @@
       const { bestThree: bestFourThree, spareCard } = splitBestThreeAndSpare(fourGroup);
       const bestFourEval = evaluateThreeCards(bestFourThree, sumPoints(bestFourThree));
       if (compareHands(bestFourEval, threeGroups[2].eval) > 0) {
-        const updatedFour = [...threeGroups[2].cards, spareCard].sort((a, b) => b.value - a.value);
+        const updatedFour = orderFourCardsForDisplay([...threeGroups[2].cards, spareCard]);
         threeGroups[2] = { cards: bestFourThree, eval: bestFourEval };
         threeGroups.sort((a, b) => compareHands(b.eval, a.eval));
         fourGroup = updatedFour;
@@ -272,7 +319,7 @@
       }
     }
 
-    return [...threeGroups.flatMap((g) => g.cards), ...fourGroup];
+    return [...threeGroups.flatMap((g) => g.cards), ...orderFourCardsForDisplay(fourGroup)];
   }
 
   function findTopThreeCombos(pool, limit) {
@@ -317,7 +364,7 @@
             { cards: [...g3.cards].sort((a, b) => b.value - a.value), eval: g3.eval },
           ].sort((a, b) => compareHands(b.eval, a.eval));
 
-          const orderedG4 = [...g4Cards].sort((a, b) => b.value - a.value);
+          const orderedG4 = orderFourCardsForDisplay(g4Cards);
           let score =
             comboStrengthScore(sortedThree[0].eval, 1200) +
             comboStrengthScore(sortedThree[1].eval, 900) +
@@ -367,7 +414,8 @@
     let totalTrickPoints = 0;
 
     for (const seat of seats) {
-      const groupCards = seat.cards.slice(start, end + 1);
+      const rawGroupCards = seat.cards.slice(start, end + 1);
+      const groupCards = rawGroupCards.length === 4 ? orderFourCardsForDisplay(rawGroupCards) : rawGroupCards;
       handsBySeat[seat.index] = groupCards;
       const ev = evaluateGroup(groupCards);
       evalsBySeat[seat.index] = ev;

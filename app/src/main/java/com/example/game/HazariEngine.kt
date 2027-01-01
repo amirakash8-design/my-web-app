@@ -168,55 +168,91 @@ object HazariEngine {
     }
 
     /**
-     * Detects the player's matched contiguous 3-card groups anywhere in the 13-card row —
-     * left, right, middle, or offset with loose cards on both ends — without scrambling
-     * distant cards into groups the player didn't form.
-     * Evaluates all 35 disjoint placements of three contiguous 3-card windows (leaving the
-     * remaining 4 cards as the 4th group), keeping a small tie-break preference for the 4
-     * standard contiguous partitions ([3,3,3,4], [4,3,3,3], [3,3,4,3], [3,4,3,3]),
-     * then orders the groups strictly strongest -> 2nd -> 3rd -> weakest (4-card set last).
+     * Preserves the player's matched groups whether arranged in a standard 4-set partition
+     * ([3,3,3,4], [4,3,3,3], [3,3,4,3], [3,4,3,3]) or at offset positions in the 13-card row.
+     * - When all 4 groups in a standard partition are already matched sets (Pair/Color/Run/Trio),
+     *   uses that exact partition directly without running cross-boundary window searches.
+     * - Otherwise evaluates all 35 disjoint placements of three contiguous 3-card windows.
+     * - Orders the 4 sets strongest -> 2nd -> 3rd -> weakest (4-card set last) and ALWAYS puts
+     *   the 4th group's 3 matching cards side-by-side first with the spare 4th card at the end.
      */
     fun sortContiguousGroupsByStrength(cards: List<PlayingCard>): List<PlayingCard> {
         if (cards.size != 13) return cards
 
-        var bestScore = Long.MIN_VALUE
-        var bestThreeRanges = listOf(0..2, 3..5, 6..8)
-        var bestFourIndices = listOf(9, 10, 11, 12)
+        val standardPartitions = listOf(
+            listOf(0..2, 3..5, 6..8) to listOf(9, 10, 11, 12),
+            listOf(4..6, 7..9, 10..12) to listOf(0, 1, 2, 3),
+            listOf(0..2, 3..5, 10..12) to listOf(6, 7, 8, 9),
+            listOf(0..2, 7..9, 10..12) to listOf(3, 4, 5, 6)
+        )
 
-        for (a in 0..4) {
-            for (b in (a + 3)..7) {
-                for (c in (b + 3)..10) {
-                    val threeRanges = listOf(a..(a + 2), b..(b + 2), c..(c + 2))
-                    val used = BooleanArray(13)
-                    for (r in threeRanges) {
-                        for (i in r) used[i] = true
-                    }
-                    val fourIndices = (0..12).filter { !used[it] }
-                    val fourCards = fourIndices.map { cards[it] }
+        var bestThreeRanges = standardPartitions[0].first
+        var bestFourIndices = standardPartitions[0].second
+        var foundFullStandard = false
+        var bestStdScore = Long.MIN_VALUE
 
-                    val threeEvals = threeRanges.map { r ->
-                        val g = cards.subList(r.first, r.last + 1)
-                        evaluateThreeCards(g, g.sumOf { it.points })
-                    }
-                    val (bestFourThree, _) = splitBestThreeAndSpare(fourCards)
-                    val fourAsThreeEval = evaluateThreeCards(bestFourThree, bestFourThree.sumOf { it.points })
+        for ((threeRanges, fourIndices) in standardPartitions) {
+            val threeEvals = threeRanges.map { r ->
+                val g = cards.subList(r.first, r.last + 1)
+                evaluateThreeCards(g, g.sumOf { it.points })
+            }
+            val fourCards = fourIndices.map { cards[it] }
+            val (bestFourThree, _) = splitBestThreeAndSpare(fourCards)
+            val fourEval = evaluateThreeCards(bestFourThree, bestFourThree.sumOf { it.points })
 
-                    // Score all 4 groups symmetrically from strongest -> weakest so a strong
-                    // matched group anywhere in the hand is never split.
-                    val allFourSorted = (threeEvals + fourAsThreeEval).sortedDescending()
-                    val isStandardContiguous = if (fourIndices[3] - fourIndices[0] == 3) 2L else 0L
-                    val alreadyWeakestBonus = if (fourAsThreeEval == allFourSorted[3]) 1L else 0L
-                    val score = comboStrengthScore(allFourSorted[0], 1200L) +
-                        comboStrengthScore(allFourSorted[1], 900L) +
-                        comboStrengthScore(allFourSorted[2], 600L) +
-                        comboStrengthScore(allFourSorted[3], 350L) +
-                        isStandardContiguous +
-                        alreadyWeakestBonus
+            val allFourColors = threeEvals.all { it.type == HandType.COLOR } && fourEval.type == HandType.COLOR
+            if (allFourColors) {
+                val allFourSorted = (threeEvals + fourEval).sortedDescending()
+                val alreadyWeakestBonus = if (fourEval == allFourSorted[3]) 1L else 0L
+                val score = comboStrengthScore(allFourSorted[0], 1200L) +
+                    comboStrengthScore(allFourSorted[1], 900L) +
+                    comboStrengthScore(allFourSorted[2], 600L) +
+                    comboStrengthScore(allFourSorted[3], 350L) +
+                    alreadyWeakestBonus
+                if (!foundFullStandard || score > bestStdScore) {
+                    foundFullStandard = true
+                    bestStdScore = score
+                    bestThreeRanges = threeRanges
+                    bestFourIndices = fourIndices
+                }
+            }
+        }
 
-                    if (score > bestScore) {
-                        bestScore = score
-                        bestThreeRanges = threeRanges
-                        bestFourIndices = fourIndices
+        if (!foundFullStandard) {
+            var bestScore = Long.MIN_VALUE
+            for (a in 0..4) {
+                for (b in (a + 3)..7) {
+                    for (c in (b + 3)..10) {
+                        val threeRanges = listOf(a..(a + 2), b..(b + 2), c..(c + 2))
+                        val used = BooleanArray(13)
+                        for (r in threeRanges) {
+                            for (i in r) used[i] = true
+                        }
+                        val fourIndices = (0..12).filter { !used[it] }
+                        val fourCards = fourIndices.map { cards[it] }
+
+                        val threeEvals = threeRanges.map { r ->
+                            val g = cards.subList(r.first, r.last + 1)
+                            evaluateThreeCards(g, g.sumOf { it.points })
+                        }
+                        val (bestFourThree, _) = splitBestThreeAndSpare(fourCards)
+                        val fourAsThreeEval = evaluateThreeCards(bestFourThree, bestFourThree.sumOf { it.points })
+
+                        val allFourSorted = (threeEvals + fourAsThreeEval).sortedDescending()
+                        val isStandardContiguous = if (fourIndices[3] - fourIndices[0] == 3) 2L else 0L
+                        val alreadyWeakestBonus = if (fourAsThreeEval == allFourSorted[3]) 1L else 0L
+                        val score = comboStrengthScore(allFourSorted[0], 1200L) +
+                            comboStrengthScore(allFourSorted[1], 900L) +
+                            comboStrengthScore(allFourSorted[2], 600L) +
+                            comboStrengthScore(allFourSorted[3], 350L) +
+                            isStandardContiguous +
+                            alreadyWeakestBonus
+
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestThreeRanges = threeRanges
+                            bestFourIndices = fourIndices
+                        }
                     }
                 }
             }
@@ -230,17 +266,18 @@ object HazariEngine {
             .sortedByDescending { it.second }
             .toMutableList()
 
-        var fourGroup = bestFourIndices.map { cards[it] }
+        var fourGroup = orderFourCardsForDisplay(bestFourIndices.map { cards[it] })
         val seenFourKeys = mutableSetOf<Set<String>>()
 
         // Ensure showdown order is strictly strongest -> weakest (if the 4-card set's best
-        // 3 cards beat the weakest 3-card set, swap its spare 4th card onto the weakest set).
+        // 3 cards beat the weakest 3-card set, swap its spare 4th card onto the weakest set,
+        // keeping the 3 matching cards side-by-side first and the spare card 4th).
         while (seenFourKeys.add(fourGroup.map { it.id }.toSet())) {
             val (bestThreeFromFour, spareCard) = splitBestThreeAndSpare(fourGroup)
             val bestFourAsThreeEval = evaluateThreeCards(bestThreeFromFour, bestThreeFromFour.sumOf { it.points })
             val weakestEntry = threeGroups[2]
             if (bestFourAsThreeEval > weakestEntry.second) {
-                val updatedFour = (weakestEntry.first + spareCard).sortedByDescending { it.rank.value }
+                val updatedFour = orderFourCardsForDisplay(weakestEntry.first + spareCard)
                 threeGroups[2] = bestThreeFromFour to bestFourAsThreeEval
                 threeGroups = threeGroups.sortedByDescending { it.second }.toMutableList()
                 fourGroup = updatedFour
@@ -249,7 +286,17 @@ object HazariEngine {
             }
         }
 
-        return threeGroups.flatMap { it.first } + fourGroup
+        return threeGroups.flatMap { it.first } + orderFourCardsForDisplay(fourGroup)
+    }
+
+    /**
+     * Orders a 4-card group so its best 3 matching cards (Color, Run, Pair, Trio) ALWAYS sit
+     * side-by-side first (descending by rank), with the odd/spare 4th card cleanly at the end.
+     */
+    fun orderFourCardsForDisplay(fourCards: List<PlayingCard>): List<PlayingCard> {
+        if (fourCards.size != 4) return fourCards
+        val (bestThree, spareCard) = splitBestThreeAndSpare(fourCards)
+        return bestThree + spareCard
     }
 
     private fun splitBestThreeAndSpare(fourCards: List<PlayingCard>): Pair<List<PlayingCard>, PlayingCard> {
@@ -341,7 +388,7 @@ object HazariEngine {
                         g3Cards.sortedByDescending { it.rank.value } to g3Eval
                     ).sortedByDescending { it.second }
 
-                    val orderedG4 = g4Cards.sortedByDescending { it.rank.value }
+                    val orderedG4 = orderFourCardsForDisplay(g4Cards)
 
                     val score = comboStrengthScore(sortedThree[0].second, 1200L) +
                         comboStrengthScore(sortedThree[1].second, 900L) +
@@ -405,9 +452,10 @@ object HazariEngine {
         var totalPoints = 0
 
         for (seat in seats) {
-            val groupCards = seat.getGroup(groupIndex)
-            hands[seat.index] = groupCards
-            val eval = evaluateGroup(groupCards)
+            val rawGroupCards = seat.getGroup(groupIndex)
+            val displayCards = if (rawGroupCards.size == 4) orderFourCardsForDisplay(rawGroupCards) else rawGroupCards
+            hands[seat.index] = displayCards
+            val eval = evaluateGroup(displayCards)
             evals[seat.index] = eval
             totalPoints += eval.points
         }
